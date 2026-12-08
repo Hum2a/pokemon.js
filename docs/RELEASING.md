@@ -57,13 +57,13 @@ GitHub → **Settings** → **Actions** → **General**:
 - **Workflow permissions**: Read and write permissions. The release workflow's own `permissions` block asks for `contents: write`, `pull-requests: write`, and `id-token: write`. The repository setting has to allow at least that.
 - **Allow GitHub Actions to create and approve pull requests**: on. Without it, the version PR is never opened.
 
-### 5. `RELEASE_GITHUB_TOKEN` so the version pull request runs CI
+### 4. `RELEASE_GITHUB_TOKEN` so the version pull request runs CI
 
 Pushes and pull requests made with the default `GITHUB_TOKEN` do not trigger other workflows. The version pull request would open with no CI, and a branch rule that requires the CI checks could not be satisfied.
 
 Create a fine-grained personal access token (or a GitHub App installation token) for `Hum2a/pokemon.js` with **Contents: Read and write** and **Pull requests: Read and write**. Store it as the Actions secret **`RELEASE_GITHUB_TOKEN`**. The release workflow uses it for `changesets/action` when it is set, and falls back to `GITHUB_TOKEN` when it is not. The token's owner has to be allowed to trigger Actions on this repository.
 
-### 4. Fallback: `NPM_TOKEN`
+### 5. Fallback: `NPM_TOKEN`
 
 Use this only if trusted publishing is not configured yet (including the first publish, if you would rather publish from Actions than from a laptop).
 
