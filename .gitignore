@@ -5,3 +5,8 @@ dist
 .DS_Store
 # generated from vendor/showdown by `npm run data`
 packages/pokemon.js/src/generated
+
+.env
+.env.*
+!.env.example
+.dev.vars
