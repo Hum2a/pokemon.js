@@ -13,7 +13,7 @@
     "test": "npm run test -w @hum2a/pokemon.js",
     "lint": "npm run lint -w @hum2a/pokemon.js && npm run lint -w @pokemonjs/docs",
     "typecheck": "npm run typecheck -w @hum2a/pokemon.js && npm run typecheck -w @pokemonjs/docs",
-    "size": "npm run size -w @hum2a/pokemon.js",
+    "size": "npm run data && npm run size -w @hum2a/pokemon.js",
     "changeset": "changeset",
     "version-packages": "changeset version && node scripts/sync-root-changelog.mjs",
     "docs:dev": "npm run dev -w @pokemonjs/docs",
