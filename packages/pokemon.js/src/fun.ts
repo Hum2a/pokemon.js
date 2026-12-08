@@ -16,6 +16,7 @@ export interface WhosThatPokemon {
 /** Start a "Who's that Pokémon?" round. */
 export function whosThatPokemon(filter: PokemonFilter & { seed?: number | string } = {}): WhosThatPokemon {
   const pool = findPokemon({ formes: false, ...filter });
+  if (!pool.length) throw new Error('No Pokémon match that filter');
   const answer = pick(pool, createRng(filter.seed));
   const hints = [
     `It was introduced in Generation ${answer.gen}.`,

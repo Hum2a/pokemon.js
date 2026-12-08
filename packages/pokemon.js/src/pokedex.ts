@@ -134,7 +134,7 @@ export function evolutionMethod(p: Pokemon): string | undefined {
 export function getEvolutionChain(query: string | number | Pokemon): EvolutionNode {
   const { byName } = reg();
   let p = typeof query === 'object' ? query : pokemon(query);
-  if (p.battleOnly || p.isMega || p.isGmax) p = byName.get(p.baseSpecies) ?? p;
+  if (p.battleOnly || p.isMega || p.isGmax || p.isPrimal) p = byName.get(p.baseSpecies) ?? p;
   let root = p;
   const seen = new Set<string>();
   while (root.prevo && byName.get(root.prevo) && !seen.has(root.name)) {
