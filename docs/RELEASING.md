@@ -11,7 +11,10 @@ This follows the same shape as [bombaclart.js](https://github.com/Hum2a/bombacla
 3. Merging the version PR runs the workflow again. There is nothing left to version, so it publishes `@hum2a/pokemon.js`, pushes a git tag, and creates a GitHub Release from the changelog.
 4. A push to `main` also runs [`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml), which builds `docs/` and deploys the Worker.
 
-Until npm auth and the Cloudflare secrets exist, those two workflows fail on `main` and deploy nothing and publish nothing. Pull-request CI does not deploy or publish.
+The two workflows are independent, and pull-request CI does neither:
+
+- **Deploy docs** stops at the credential check when `CLOUDFLARE_API_TOKEN` or `CLOUDFLARE_ACCOUNT_ID` is missing, and deploys nothing.
+- **Release** does not need npm credentials to open or update the version pull request. npm auth is only required when there is nothing left to version and the workflow tries to publish. Until trusted publishing or `NPM_TOKEN` is set, that publish step fails and nothing is published. A push that still has pending changesets can open the version pull request with no npm auth.
 
 `0.1.0` is in the tree and has never been published. The first successful publish of that version is the initial release. After it is on npm, a `main` push with no pending changeset publishes nothing.
 
@@ -57,7 +60,13 @@ GitHub → **Settings** → **Actions** → **General**:
 - **Workflow permissions**: Read and write permissions. The release workflow's own `permissions` block asks for `contents: write`, `pull-requests: write`, and `id-token: write`. The repository setting has to allow at least that.
 - **Allow GitHub Actions to create and approve pull requests**: on. Without it, the version PR is never opened.
 
-### 4. Fallback: `NPM_TOKEN`
+### 4. `RELEASE_GITHUB_TOKEN` so the version pull request runs CI
+
+Pushes and pull requests made with the default `GITHUB_TOKEN` do not trigger other workflows. The version pull request would open with no CI, and a branch rule that requires the CI checks could not be satisfied.
+
+Create a fine-grained personal access token (or a GitHub App installation token) for `Hum2a/pokemon.js` with **Contents: Read and write** and **Pull requests: Read and write**. Store it as the Actions secret **`RELEASE_GITHUB_TOKEN`**. The release workflow uses it for `changesets/action` when it is set, and falls back to `GITHUB_TOKEN` when it is not. The token's owner has to be allowed to trigger Actions on this repository.
+
+### 5. Fallback: `NPM_TOKEN`
 
 Use this only if trusted publishing is not configured yet (including the first publish, if you would rather publish from Actions than from a laptop).
 
@@ -69,9 +78,9 @@ npm → **Access Tokens** → **Generate Token** → **Granular Access Token**:
 
 Store it as the Actions secret **`NPM_TOKEN`**.
 
-`scripts/release-publish.mjs` tries OIDC first, with `NPM_TOKEN` and `NODE_AUTH_TOKEN` removed from the environment, because npm skips OIDC when either variable is set. If that attempt fails with an authentication error and `NPM_TOKEN` is present, it retries with the token and still asks for provenance.
+`scripts/release-publish.mjs` tries OIDC first, with `NPM_TOKEN` and `NODE_AUTH_TOKEN` removed from the environment, because npm skips OIDC when either variable is set. If that attempt fails with an authentication error and `NPM_TOKEN` is present, it retries with the token and still asks for provenance. A configured token does not replace a working trusted publisher. It is only used when the OIDC attempt fails.
 
-After the trusted publisher in step 2 works, **delete the `NPM_TOKEN` secret**. Leaving it in place means later publishes keep using the token.
+After the trusted publisher in step 2 works, delete `NPM_TOKEN` if you do not want that fallback. Leaving it set means a failed OIDC attempt can still publish with the long-lived token.
 
 Do not set `registry-url` on `actions/setup-node` in the release workflow. That writes `//registry.npmjs.org/:_authToken=` into `.npmrc`, and npm then treats auth as token-based even when the token is empty.
 
@@ -106,12 +115,12 @@ The workflow fails immediately, with a message, when either secret is missing. N
 Suggested rule for `main` (Settings → Branches → Add branch ruleset, or a classic protection rule):
 
 - Require a pull request before merging.
-- Require status checks to pass: **`check`**, **`package (Node 20)`**, **`package (Node 22)`**. Those are the CI jobs. Do not require **Deploy docs** or **Release**. They run on `main` only, so requiring them on pull requests blocks every merge.
+- Require status checks to pass: **`check`**, **`package (Node 18)`**, **`package (Node 20)`**, **`package (Node 22)`**. Those are the CI jobs. Do not require **Deploy docs** or **Release**. They run on `main` only, so requiring them on pull requests blocks every merge.
 - Keep the version-PR branch (`changeset-release/main`) mergeable by the same checks. Merging it is what publishes.
 
 ## Showdown data
 
-Vendored data is refreshed by [`.github/workflows/data-refresh.yml`](../.github/workflows/data-refresh.yml) (Mondays 07:00 UTC, and `workflow_dispatch` with an optional git ref). It clones `cRz-Shadows/pokemon-showdown`, copies the data files, runs the tests, and opens a pull request when the snapshot changed. It does not publish.
+Vendored data is refreshed by [`.github/workflows/data-refresh.yml`](../.github/workflows/data-refresh.yml) (Mondays 07:00 UTC, and `workflow_dispatch` with an optional git ref). A read-only job clones `cRz-Shadows/pokemon-showdown`, copies the data files, and runs the tests. Those tests compile the vendored TypeScript, so that job is the one that executes the upstream files, and its token cannot push. A second job unpacks the tested tarball and opens a pull request when the snapshot changed. It does not publish.
 
 ## Social preview
 
@@ -119,4 +128,4 @@ GitHub does not pick up a file in the repo as the social card. After this lands,
 
 ## What not to commit
 
-`CLOUDFLARE_API_TOKEN`, `NPM_TOKEN`, `.env`, and Wrangler `.dev.vars` stay out of git. `.gitignore` already covers the env files.
+`CLOUDFLARE_API_TOKEN`, `NPM_TOKEN`, `RELEASE_GITHUB_TOKEN`, `.env`, and Wrangler `.dev.vars` stay out of git. `.gitignore` already covers the env files.

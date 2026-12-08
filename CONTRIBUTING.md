@@ -7,7 +7,7 @@ Thanks for looking. The repository is an npm workspaces monorepo:
 
 ## Setup
 
-Node 20.19 or newer is what CI uses (22 on the full check). The published package runs on Node 18 or newer.
+CI runs the package tests and build on Node 18, 20, and 22. Lint, typecheck, the docs build, and the size check run on Node 22. The published package runs on Node 18 or newer.
 
 ```bash
 npm ci
@@ -36,7 +36,7 @@ npm run docs:dev
 
 ## Refreshing Showdown data
 
-Locally, from a checkout of [cRz-Shadows/pokemon-showdown](https://github.com/cRz-Shadows/pokemon-showdown) (or any `smogon/pokemon-showdown` fork):
+Locally, from a checkout of [cRz-Shadows/pokemon-showdown](https://github.com/cRz-Shadows/pokemon-showdown) or any other `smogon/pokemon-showdown` fork. The script records that checkout's `origin` remote. Set `SHOWDOWN_REPOSITORY` when the checkout has no `origin`.
 
 ```bash
 SHOWDOWN_REVISION="$(git -C /path/to/pokemon-showdown rev-parse HEAD)" \
@@ -44,7 +44,7 @@ SHOWDOWN_REVISION="$(git -C /path/to/pokemon-showdown rev-parse HEAD)" \
 npm test
 ```
 
-`SHOWDOWN_REVISION` updates `vendor/showdown/README.md` and `vendor/showdown/SOURCE`. Leave it unset and the script only copies files.
+`SHOWDOWN_REVISION` updates `packages/pokemon.js/vendor/showdown/README.md` and `packages/pokemon.js/vendor/showdown/SOURCE`. Leave it unset and the script only copies files. Run the command from the repository root.
 
 You can also run the **Refresh Showdown data** workflow (`workflow_dispatch`, or the Monday schedule). It opens a pull request. Add a changeset on that pull request if the snapshot change should be called out in the next release.
 

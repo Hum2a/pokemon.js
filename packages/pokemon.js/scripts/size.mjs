@@ -50,11 +50,12 @@ const result = await build({
 });
 
 const js = result.outputFiles[0].text;
+const minified = Buffer.byteLength(js);
 const gzip = gzipSync(Buffer.from(js)).length;
 const kb = (n) => `${(n / 1024).toFixed(2)} kB`;
 
 console.log(
-  `pikachu import: ${kb(js.length)} minified (limit ${kb(PIKACHU_MIN_LIMIT)}), ${kb(gzip)} gzip (limit ${kb(PIKACHU_GZIP_LIMIT)})`,
+  `pikachu import: ${kb(minified)} minified (limit ${kb(PIKACHU_MIN_LIMIT)}), ${kb(gzip)} gzip (limit ${kb(PIKACHU_GZIP_LIMIT)})`,
 );
 
 const leaked = ['@pkmn/sim', '@smogon/calc'].filter((spec) => js.includes(spec));
@@ -63,9 +64,9 @@ if (leaked.length) {
   process.exit(1);
 }
 
-if (js.length > PIKACHU_MIN_LIMIT || gzip > PIKACHU_GZIP_LIMIT) {
+if (minified > PIKACHU_MIN_LIMIT || gzip > PIKACHU_GZIP_LIMIT) {
   console.error(
-    `Size check failed: pikachu is ${js.length} B minified / ${gzip} B gzip (limits ${PIKACHU_MIN_LIMIT} / ${PIKACHU_GZIP_LIMIT}).`,
+    `Size check failed: pikachu is ${minified} B minified / ${gzip} B gzip (limits ${PIKACHU_MIN_LIMIT} / ${PIKACHU_GZIP_LIMIT}).`,
   );
   process.exit(1);
 }

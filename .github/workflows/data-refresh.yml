@@ -7,6 +7,11 @@ name: Refresh Showdown data
 # The snapshot tracks cRz-Shadows/pokemon-showdown (the fork used by the
 # Pokémon Trainer Tournament Simulator), which itself tracks
 # smogon/pokemon-showdown. Weekly, plus workflow_dispatch with an optional ref.
+#
+# Two jobs, on purpose. build-data.mjs compiles the vendored TypeScript by
+# importing it, so `npm test` executes code that just arrived from the fork.
+# That job only has contents: read. The job that opens the pull request
+# unpacks the already-tested tarball and does not import it.
 
 on:
   workflow_dispatch:
@@ -20,15 +25,14 @@ on:
     - cron: "0 7 * * 1"
 
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
 
 concurrency:
   group: refresh-showdown-data
   cancel-in-progress: false
 
 jobs:
-  refresh:
+  validate:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -46,15 +50,44 @@ jobs:
         run: |
           set -euo pipefail
           git clone --filter=blob:none --sparse https://github.com/cRz-Shadows/pokemon-showdown.git /tmp/pokemon-showdown
-          git -C /tmp/pokemon-showdown sparse-checkout set data LICENSE
+          # Cone mode treats a root file like LICENSE as a directory. Check out
+          # the data directory, then materialise LICENSE from the commit.
+          git -C /tmp/pokemon-showdown sparse-checkout set data
           git -C /tmp/pokemon-showdown fetch --depth 1 origin "$SHOWDOWN_REF"
           git -C /tmp/pokemon-showdown checkout FETCH_HEAD
+          git -C /tmp/pokemon-showdown show FETCH_HEAD:LICENSE > /tmp/pokemon-showdown/LICENSE
           sha=$(git -C /tmp/pokemon-showdown rev-parse HEAD)
           echo "Showdown revision $sha"
           SHOWDOWN_REVISION="$sha" npm run sync-data -- /tmp/pokemon-showdown
 
       - name: Test the refreshed snapshot
         run: npm test
+
+      - name: Pack the tested snapshot
+        run: tar -C packages/pokemon.js/vendor -czf /tmp/showdown.tgz showdown
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: showdown-snapshot
+          path: /tmp/showdown.tgz
+          retention-days: 1
+
+  pull-request:
+    needs: validate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: showdown-snapshot
+          path: /tmp/snapshot
+
+      - name: Replace the vendored snapshot
+        run: tar -xzf /tmp/snapshot/showdown.tgz -C packages/pokemon.js/vendor
 
       - name: Open a pull request
         uses: peter-evans/create-pull-request@v7
@@ -64,7 +97,7 @@ jobs:
           body: |
             Updates `packages/pokemon.js/vendor/showdown` from [cRz-Shadows/pokemon-showdown](https://github.com/cRz-Shadows/pokemon-showdown).
 
-            `src/generated` stays gitignored. CI rebuilds it from this snapshot.
+            The snapshot was copied and tested in a read-only job. This job only unpacks that tarball. `src/generated` stays gitignored. CI rebuilds it from this snapshot.
 
             Add a changeset (`npm run changeset`) on this pull request if the refresh should be called out in the next npm release.
           branch: chore/refresh-showdown-data

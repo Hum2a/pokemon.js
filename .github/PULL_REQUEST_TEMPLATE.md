@@ -5,7 +5,7 @@
 ## Changeset
 
 - [ ] I added a changeset (`npm run changeset`) for a user-facing change to `@hum2a/pokemon.js`
-- [ ] No changeset: this does not change published behaviour (docs, CI, tooling, or a data refresh that will get its own changeset)
+- [ ] No changeset: this does not change published behaviour (docs, CI, or tooling), or this data refresh does not need to be called out in the next npm release
 
 ## Checks
 
