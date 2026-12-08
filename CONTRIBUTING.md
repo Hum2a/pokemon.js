@@ -1,0 +1,57 @@
+# Contributing to pokemon.js
+
+Thanks for looking. The repository is an npm workspaces monorepo:
+
+- `packages/pokemon.js` is the published package, `@hum2a/pokemon.js`
+- `docs/` is the Vite site at [pokemonjs.humza.website](https://pokemonjs.humza.website). It is not published.
+
+## Setup
+
+Node 20.19 or newer is what CI uses (22 on the full check). The published package runs on Node 18 or newer.
+
+```bash
+npm ci
+npm test
+npm run lint
+npm run typecheck
+npm run build
+npm run docs:dev
+```
+
+`npm test`, `npm run typecheck`, and `npm run build` regenerate `packages/pokemon.js/src/generated` from the vendored Showdown snapshot. That directory is gitignored.
+
+## Pull requests
+
+- Open a pull request against `main`. The CI workflow lints, typechecks, tests, builds the package and the docs, and checks the tree-shaken bundle size.
+- For a user-facing change to `@hum2a/pokemon.js`, add a changeset from the repo root:
+
+  ```bash
+  npm run changeset
+  ```
+
+  That writes a markdown file under `.changeset/`. Say what changed and whether it is a patch, minor, or major bump. Docs-only and tooling-only pull requests do not need one. The docs package is private and ignored by Changesets.
+
+- Keep the public API typed. New data should come from the Showdown snapshot rather than a hand-written table, unless it is derived (matchups, tags, sprite URLs).
+- The calc entry point stays a thin wrapper around `@smogon/calc`. The battle entry point stays a thin wrapper around `@pkmn/sim`. Don't reimplement those engines.
+
+## Refreshing Showdown data
+
+Locally, from a checkout of [cRz-Shadows/pokemon-showdown](https://github.com/cRz-Shadows/pokemon-showdown) (or any `smogon/pokemon-showdown` fork):
+
+```bash
+SHOWDOWN_REVISION="$(git -C /path/to/pokemon-showdown rev-parse HEAD)" \
+  npm run sync-data -- /path/to/pokemon-showdown
+npm test
+```
+
+`SHOWDOWN_REVISION` updates `vendor/showdown/README.md` and `vendor/showdown/SOURCE`. Leave it unset and the script only copies files.
+
+You can also run the **Refresh Showdown data** workflow (`workflow_dispatch`, or the Monday schedule). It opens a pull request. Add a changeset on that pull request if the snapshot change should be called out in the next release.
+
+## Releasing
+
+Maintainers release with Changesets. The steps, the Cloudflare and npm secrets, and the suggested branch protection are in [docs/RELEASING.md](./docs/RELEASING.md).
+
+## Conduct and security
+
+[Code of Conduct](./CODE_OF_CONDUCT.md) · [Security policy](./SECURITY.md)

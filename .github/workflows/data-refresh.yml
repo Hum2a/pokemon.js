@@ -1,0 +1,71 @@
+name: Refresh Showdown data
+
+# Copy a fresh snapshot of Pokémon Showdown's data/ into
+# packages/pokemon.js/vendor/showdown and open a pull request when it changed.
+# Generated sources stay gitignored; CI rebuilds them.
+#
+# The snapshot tracks cRz-Shadows/pokemon-showdown (the fork used by the
+# Pokémon Trainer Tournament Simulator), which itself tracks
+# smogon/pokemon-showdown. Weekly, plus workflow_dispatch with an optional ref.
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch, tag, or commit of cRz-Shadows/pokemon-showdown
+        required: false
+        default: main
+        type: string
+  schedule:
+    - cron: "0 7 * * 1"
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: refresh-showdown-data
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Fetch Pokémon Showdown data
+        env:
+          SHOWDOWN_REF: ${{ github.event.inputs.ref || 'main' }}
+        run: |
+          set -euo pipefail
+          git clone --filter=blob:none --sparse https://github.com/cRz-Shadows/pokemon-showdown.git /tmp/pokemon-showdown
+          git -C /tmp/pokemon-showdown sparse-checkout set data LICENSE
+          git -C /tmp/pokemon-showdown fetch --depth 1 origin "$SHOWDOWN_REF"
+          git -C /tmp/pokemon-showdown checkout FETCH_HEAD
+          sha=$(git -C /tmp/pokemon-showdown rev-parse HEAD)
+          echo "Showdown revision $sha"
+          SHOWDOWN_REVISION="$sha" npm run sync-data -- /tmp/pokemon-showdown
+
+      - name: Test the refreshed snapshot
+        run: npm test
+
+      - name: Open a pull request
+        uses: peter-evans/create-pull-request@v7
+        with:
+          commit-message: "chore: refresh vendored Pokémon Showdown data"
+          title: "chore: refresh vendored Pokémon Showdown data"
+          body: |
+            Updates `packages/pokemon.js/vendor/showdown` from [cRz-Shadows/pokemon-showdown](https://github.com/cRz-Shadows/pokemon-showdown).
+
+            `src/generated` stays gitignored. CI rebuilds it from this snapshot.
+
+            Add a changeset (`npm run changeset`) on this pull request if the refresh should be called out in the next npm release.
+          branch: chore/refresh-showdown-data
+          delete-branch: true

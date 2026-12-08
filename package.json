@@ -11,9 +11,17 @@
     "data": "npm run data -w @hum2a/pokemon.js",
     "build": "npm run build -w @hum2a/pokemon.js",
     "test": "npm run test -w @hum2a/pokemon.js",
+    "lint": "npm run lint -w @hum2a/pokemon.js && npm run lint -w @pokemonjs/docs",
     "typecheck": "npm run typecheck -w @hum2a/pokemon.js && npm run typecheck -w @pokemonjs/docs",
+    "size": "npm run size -w @hum2a/pokemon.js",
+    "changeset": "changeset",
+    "version-packages": "changeset version && node scripts/sync-root-changelog.mjs",
     "docs:dev": "npm run dev -w @pokemonjs/docs",
     "docs:build": "npm run build -w @pokemonjs/docs",
     "docs:deploy": "npm run deploy -w @pokemonjs/docs"
+  },
+  "devDependencies": {
+    "@changesets/cli": "^2.31.1",
+    "oxlint": "^1.97.0"
   }
 }

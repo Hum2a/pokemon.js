@@ -1,12 +1,41 @@
+<p align="center">
+  <img src=".github/social-preview.png" alt="pokemon.js: Import any Pokémon. Get everything." width="100%">
+</p>
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/@hum2a/pokemon.js"><img src="https://img.shields.io/npm/v/@hum2a/pokemon.js" alt="npm version"></a>
+  <a href="https://github.com/Hum2a/pokemon.js/actions/workflows/ci.yml"><img src="https://github.com/Hum2a/pokemon.js/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="license: MIT"></a>
+  <a href="./packages/pokemon.js/scripts/size.mjs"><img src="https://img.shields.io/badge/bundle_size-~6_kB-brightgreen" alt="tree-shaken bundle size about 6 kB"></a>
+</p>
+
 # pokemon.js
 
-**Import any Pokémon and get everything.** Stats, types, matchups, abilities, learnsets, evolutions, formes, sprites, cries, a stat & damage calculator, Showdown team import/export, random teams and full simulated battles, all typed and tree-shakeable.
+**Import any Pokémon and get everything.** Stats, types, matchups, abilities, learnsets, evolutions, formes, sprites, cries, a stat and damage calculator, Showdown team import and export, random teams, and full simulated battles. Typed, tree-shakeable, ESM and CommonJS.
 
-Built on the data and engine behind [Pokémon Showdown](https://pokemonshowdown.com). **Docs & playground: [pokemonjs.humza.website](https://pokemonjs.humza.website)**
+Built on the data and engines behind [Pokémon Showdown](https://pokemonshowdown.com). The docs, Pokédex, and playground are at **[pokemonjs.humza.website](https://pokemonjs.humza.website)**.
+
+The bundle-size badge is the tree-shaken `import { pikachu }` path (about 6 KB minified, under 2 KB gzip). CI fails the build if that import grows past 8 KB minified or 3 KB gzip. [bundlephobia](https://bundlephobia.com/package/@hum2a/pokemon.js) measures the whole tarball, which is a different number, and it stays empty until the first npm publish.
+
+## Features
+
+- Every one of the 1,327 Pokémon and formes as a frozen, typed object, including megas, Gigantamax, regional variants, battle formes, Paradoxes, and Ogerpon masks
+- Named exports that tree-shake: `import { pikachu }` keeps Pikachu and drops the rest of the dex
+- Fuzzy lookup, evolution chains, learnsets per generation, natures, items, and abilities
+- Showdown / PokePaste team import and export, legality checks, and random teams
+- Damage rolls from [@smogon/calc](https://github.com/smogon/damage-calc), on `@hum2a/pokemon.js/calc`
+- Real battles on [@pkmn/sim](https://github.com/pkmn/ps), on `@hum2a/pokemon.js/battle`
+- Sprites and cries as Pokémon Showdown CDN URLs, not bundled files
+
+## Install
 
 ```bash
 npm install @hum2a/pokemon.js
 ```
+
+Node 18 or newer. The package is `@hum2a/pokemon.js` ([npm](https://www.npmjs.com/package/@hum2a/pokemon.js)). It has not been published yet; the version in this repo is `0.1.0`.
+
+## Quick start
 
 ```ts
 import { pikachu, charizardMegaX, getPokemon, effectiveness, calcStats } from '@hum2a/pokemon.js';
@@ -28,11 +57,11 @@ calcStats('garchomp', { level: 50, nature: 'Jolly', evs: { atk: 252, spe: 252 } 
 // { hp: 183, atk: 182, def: 115, spa: 90, spd: 105, spe: 169 }
 ```
 
-`import { pikachu }` on its own bundles about **6 KB**. Each Pokémon is its own export, and the rest of the Pokédex tree-shakes away.
+## API overview
 
-## What's in a Pokémon
+The live reference, with a Pokédex and a playground, is [pokemonjs.humza.website](https://pokemonjs.humza.website). The same tour ships in the [package README](./packages/pokemon.js/README.md) on npm.
 
-Every one of the 1,327 Pokémon and formes (megas, Gigantamax, regional variants, battle formes, Paradoxes, Ogerpon masks...) is a frozen object with:
+### What's in a Pokémon
 
 | Field | Example (`garchomp`) |
 | --- | --- |
@@ -51,9 +80,8 @@ Every one of the 1,327 Pokémon and formes (megas, Gigantamax, regional variants
 | `cry` | MP3 URL |
 | `isMega`, `isGmax`, `isPrimal`, `region`, `isLegendary`, `isMythical`, `isParadox`, `fullyEvolved`, `tags` | flags |
 
-## API
-
 ### Pokédex
+
 ```ts
 getPokemon(nameOrNumber)          // name, ID, alias, dex number or near-miss → Pokemon | undefined
 pokemon(nameOrNumber)             // same but throws
@@ -69,6 +97,7 @@ getAbilities(pikachu)             // full ability objects with descriptions
 ```
 
 ### Types
+
 ```ts
 TYPES, TYPE_COLORS
 effectiveness('Ground', ['Fire', 'Flying'])  // 0
@@ -78,6 +107,7 @@ coverage(['Ice', 'Electric'])                // best multiplier vs every type
 ```
 
 ### Moves, abilities, items, natures
+
 ```ts
 getMove('tbolt')      // { name: 'Thunderbolt', type: 'Electric', category: 'Special', basePower: 90, accuracy: 100, pp: 15, desc, shortDesc, ... }
 findMoves({ type: 'Normal', priority: 2 })   // [Extreme Speed]
@@ -88,6 +118,7 @@ searchMoves / searchAbilities / searchItems / allMoves / allAbilities / allItems
 ```
 
 ### Stats
+
 ```ts
 calcStats('garchomp', { level: 50, nature: 'Jolly', evs: { atk: 252, spe: 252 }, ivs: { spa: 0 } })
 calcStat('spe', 90, { level: 100, iv: 31, ev: 252, nature: 'Timid' })
@@ -96,7 +127,9 @@ hiddenPowerType({ atk: 30, def: 30 })  // 'Ice'
 ```
 
 ### Learnsets (`@hum2a/pokemon.js/learnsets`)
+
 Learnsets for every generation are split into chunks and loaded on demand.
+
 ```ts
 import { getLearnset, getLevelUpMoves, canLearn } from '@hum2a/pokemon.js/learnsets';
 
@@ -106,6 +139,7 @@ await canLearn('pikachu', 'Thunderbolt')  // true
 ```
 
 ### Teams
+
 ```ts
 import { parseTeam, exportTeam, checkTeam, randomTeam } from '@hum2a/pokemon.js';
 
@@ -116,7 +150,9 @@ randomTeam({ seed: 42 });               // 6 battle-ready sets from Showdown's G
 ```
 
 ### Damage calc (`@hum2a/pokemon.js/calc`)
+
 Powered by [@smogon/calc](https://github.com/smogon/damage-calc).
+
 ```ts
 import { damage } from '@hum2a/pokemon.js/calc';
 
@@ -125,7 +161,9 @@ damage({ species: 'Garchomp', nature: 'Jolly', evs: { atk: 252 } }, 'Heatran', '
 ```
 
 ### Battles (`@hum2a/pokemon.js/battle`)
+
 Real battles on the Pokémon Showdown engine ([@pkmn/sim](https://github.com/pkmn/ps)).
+
 ```ts
 import { battle, randomBattle } from '@hum2a/pokemon.js/battle';
 
@@ -142,6 +180,7 @@ await randomBattle({ seed: 42 });  // Red vs Blue with random teams
 ```
 
 ### Fun
+
 ```ts
 const round = whosThatPokemon();  // { silhouette, hints, guess(name), answer }
 shinyOdds({ gen: 9, shinyCharm: true }).oneIn  // 1366
@@ -160,11 +199,24 @@ closestByStats({ atk: 150, spe: 150 })
 | `@hum2a/pokemon.js/calc` | damage calculator | `@smogon/calc` |
 | `@hum2a/pokemon.js/battle` | battle simulator | `@pkmn/sim` |
 
-ESM and CommonJS builds, full TypeScript types, `sideEffects: false`.
+`sideEffects: false`. Full TypeScript types.
+
+## Development
+
+```bash
+npm ci
+npm test
+npm run lint && npm run typecheck
+npm run build
+npm run size
+npm run docs:dev    # http://localhost:5173
+```
+
+[Contributing](./CONTRIBUTING.md) · [Releasing and the secrets to configure](./docs/RELEASING.md) · [Changelog](./CHANGELOG.md) · [Security](./SECURITY.md) · [Code of conduct](./CODE_OF_CONDUCT.md)
 
 ## Data
 
-The data is compiled at build time from a vendored snapshot of Pokémon Showdown's `data/` directory, taken from [cRz-Shadows/pokemon-showdown](https://github.com/cRz-Shadows/pokemon-showdown). That's the fork used by the Pokémon Trainer Tournament Simulator, and it tracks [smogon/pokemon-showdown](https://github.com/smogon/pokemon-showdown). The battle and calc entry points use the same `@pkmn/sim` and `@smogon/calc` engines as [Encore](https://github.com/Hum2a/Encore).
+The data is compiled at build time from a vendored snapshot of Pokémon Showdown's `data/` directory, taken from [cRz-Shadows/pokemon-showdown](https://github.com/cRz-Shadows/pokemon-showdown) at the commit in [`packages/pokemon.js/vendor/showdown/SOURCE`](./packages/pokemon.js/vendor/showdown/SOURCE). That fork is the one used by the Pokémon Trainer Tournament Simulator, and it tracks [smogon/pokemon-showdown](https://github.com/smogon/pokemon-showdown). The battle and calc entry points use the same `@pkmn/sim` and `@smogon/calc` engines as [Encore](https://github.com/Hum2a/Encore).
 
 ```bash
 npm run sync-data -- /path/to/pokemon-showdown   # refresh the snapshot from any Showdown checkout
@@ -172,8 +224,12 @@ npm run data                                     # regenerate src/generated
 npm run build && npm test
 ```
 
-Sprites and cries are URLs on the Pokémon Showdown CDN, not bundled files.
+A weekly GitHub Actions workflow can open that refresh as a pull request. See [docs/RELEASING.md](./docs/RELEASING.md).
 
-## License
+## Credits and licences
 
-MIT © Humza Butt. Bundled Pokémon Showdown data is MIT © Guangcong Luo and contributors; see [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md). Pokémon is © Nintendo / Creatures / GAME FREAK. This is an unofficial fan project.
+MIT © Humza Butt. See [LICENSE](./LICENSE).
+
+The vendored Pokémon Showdown data is MIT © Guangcong Luo and contributors. The battle engine `@pkmn/sim` and the damage calculator `@smogon/calc` are MIT as well. Notices are in [packages/pokemon.js/THIRD_PARTY_NOTICES.md](./packages/pokemon.js/THIRD_PARTY_NOTICES.md).
+
+Pokémon is © Nintendo / Creatures / GAME FREAK. This is an unofficial fan project and is not affiliated with or endorsed by them. Sprites and cries are not in this repository; the URLs point at the Pokémon Showdown CDN.

@@ -1,0 +1,48 @@
+name: Deploy docs
+
+# Deploy the docs site (docs/, Vite + React) to the Cloudflare Worker
+# "pokemonjs" on every push to main, at https://pokemonjs.humza.website.
+#
+# Setup (one time, in GitHub: Settings → Secrets and variables → Actions):
+#   CLOUDFLARE_API_TOKEN  — API token. See docs/RELEASING.md for scopes.
+#   CLOUDFLARE_ACCOUNT_ID — e6d408ebc85e159e6e22ee963641d342
+#
+# Until those two secrets are set, this workflow fails at the
+# "Check Cloudflare credentials" step. That is expected, and nothing is deployed.
+# The Worker name, account, and custom domain live in docs/wrangler.jsonc.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check Cloudflare credentials
+        if: ${{ secrets.CLOUDFLARE_API_TOKEN == '' || secrets.CLOUDFLARE_ACCOUNT_ID == '' }}
+        run: |
+          echo "::error::Cloudflare deploy secrets are not set. Add CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID in GitHub Settings → Secrets and variables → Actions, then re-run this workflow. Scopes are listed in docs/RELEASING.md."
+          exit 1
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+      - run: npm run docs:build
+
+      - name: Deploy to Cloudflare Workers
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: docs
+          command: deploy

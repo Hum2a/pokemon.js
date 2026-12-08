@@ -9,8 +9,8 @@ export function definePokemon(data: SpeciesData): Pokemon {
   const id = data.spriteid;
   const f = data.forme;
   const tags = data.tags ?? [];
-  const isMega = /^Mega/.test(f);
-  const cryId = isMega || /^Primal/.test(f) ? id : toID(data.baseSpecies);
+  const isMega = f.startsWith('Mega');
+  const cryId = isMega || f.startsWith('Primal') ? id : toID(data.baseSpecies);
   const region = (['Alola', 'Galar', 'Hisui', 'Paldea'] as const).find((r) => f.startsWith(r));
   const abilities = data.abilities as Record<string, string>;
   return Object.freeze({
