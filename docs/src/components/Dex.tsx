@@ -1,6 +1,6 @@
 import { findPokemon, searchPokemon, TYPES, type Pokemon, type TypeName } from '@hum2a/pokemon.js';
 import { Search, Shuffle, X } from 'lucide-react';
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { SectionTitle, Sprite, TypeBadge } from './ui';
 
 type Sort = 'num' | 'bst' | 'name' | 'spe' | 'atk' | 'spa';
@@ -31,14 +31,6 @@ export function Dex({ onOpen }: { onOpen: (p: Pokemon) => void }) {
   }, [q, types, gen, formes, sort]);
 
   useEffect(() => setLimit(60), [q, types, gen, formes, sort]);
-  const sentinel = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const el = sentinel.current;
-    if (!el) return;
-    const io = new IntersectionObserver((e) => e[0].isIntersecting && setLimit((l) => l + 60), { rootMargin: '600px' });
-    io.observe(el);
-    return () => io.disconnect();
-  }, []);
 
   const toggleType = (t: TypeName) => setTypes((ts) => (ts.includes(t) ? ts.filter((x) => x !== t) : ts.length >= 2 ? [ts[1], t] : [...ts, t]));
 
@@ -94,7 +86,13 @@ export function Dex({ onOpen }: { onOpen: (p: Pokemon) => void }) {
         ))}
       </div>
       {results.length === 0 && <p className="card p-8 text-center text-lg font-bold">No Pokémon found. Even Professor Oak is stumped.</p>}
-      <div ref={sentinel} className="h-10" />
+      {results.length > limit && (
+        <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
+          <button className="btn bg-white" onClick={() => setLimit((l) => l + 60)}>Show 60 more</button>
+          <button className="btn bg-ink text-white" onClick={() => setLimit(results.length)}>Show all {results.length}</button>
+          <a href="#playground" className="font-bold text-dex underline">Skip to the playground ↓</a>
+        </div>
+      )}
     </section>
   );
 }
