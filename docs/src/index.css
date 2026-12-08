@@ -1,0 +1,63 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/outfit';
+@import '@fontsource-variable/jetbrains-mono';
+@import '@fontsource/press-start-2p';
+
+@theme {
+  --font-sans: 'Outfit Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono Variable', ui-monospace, monospace;
+  --font-pixel: 'Press Start 2P', monospace;
+  --color-dex: #dc0a2d;
+  --color-dex-dark: #a4061f;
+  --color-ink: #16161d;
+  --color-cream: #fbf6ee;
+  --color-screen: #9bd4a3;
+  --color-lens: #29a9e0;
+  --color-gold: #ffcb05;
+  --shadow-pop: 4px 4px 0 0 #16161d;
+  --shadow-pop-lg: 7px 7px 0 0 #16161d;
+}
+
+@layer base {
+  html { scroll-behavior: smooth; }
+  body {
+    @apply bg-cream text-ink font-sans antialiased;
+    background-image: radial-gradient(rgba(22, 22, 29, 0.08) 1px, transparent 1px);
+    background-size: 18px 18px;
+  }
+  ::selection { background: var(--color-gold); color: var(--color-ink); }
+}
+
+@utility pixelated {
+  image-rendering: pixelated;
+}
+
+@utility card {
+  @apply rounded-2xl border-[3px] border-ink bg-white shadow-pop;
+}
+
+@utility btn {
+  @apply inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl border-[3px] border-ink px-4 py-2 font-bold shadow-pop transition-all select-none hover:-translate-y-0.5 hover:shadow-pop-lg active:translate-x-0.5 active:translate-y-0.5 active:shadow-none disabled:cursor-not-allowed disabled:opacity-50;
+}
+
+@utility input {
+  @apply w-full rounded-xl border-[3px] border-ink bg-white px-3 py-2 font-medium outline-none focus:ring-4 focus:ring-gold/60;
+}
+
+.code-block .k { color: #ff7ab6; }
+.code-block .s { color: #a5e98f; }
+.code-block .c { color: #7d8597; font-style: italic; }
+.code-block .n { color: #ffcb05; }
+.code-block .f { color: #7cc8ff; }
+
+@keyframes float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-10px); } }
+.animate-float { animation: float 3.2s ease-in-out infinite; }
+@keyframes blink { 0%, 90%, 100% { opacity: 1; } 95% { opacity: 0.3; } }
+.animate-blink { animation: blink 2.4s infinite; }
+@keyframes scan { from { background-position: 0 0; } to { background-position: 0 6px; } }
+.scanlines {
+  background-image: repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.06) 0 2px, transparent 2px 3px);
+  animation: scan 0.6s linear infinite;
+}
+.silhouette { filter: brightness(0); }
+.reveal { filter: none; transition: filter 0.6s ease; }

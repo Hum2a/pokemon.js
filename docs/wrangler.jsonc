@@ -1,0 +1,21 @@
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "pokemonjs",
+  "account_id": "e6d408ebc85e159e6e22ee963641d342",
+  "compatibility_date": "2026-12-07",
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": {
+    "enabled": true,
+  },
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "single-page-application",
+  },
+  "routes": [
+    {
+      "pattern": "pokemonjs.humza.website",
+      "custom_domain": true,
+    },
+  ],
+}
