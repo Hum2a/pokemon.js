@@ -27,6 +27,8 @@ permissions:
 
 jobs:
   release:
+    # workflow_dispatch can target any branch. Publishing stays on main.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -47,11 +49,14 @@ jobs:
         uses: changesets/action@v1
         with:
           # Input names match changesets/action@v1 (publish, version, commit, title).
+          # A PAT or GitHub App token (RELEASE_GITHUB_TOKEN) is what makes the
+          # version pull request run CI. Pushes from the default GITHUB_TOKEN do not.
+          github-token: ${{ secrets.RELEASE_GITHUB_TOKEN != '' && secrets.RELEASE_GITHUB_TOKEN || github.token }}
           publish: node scripts/release-publish.mjs
           version: npm run version-packages
           commit: "chore: version packages"
           title: "chore: version packages"
           createGithubReleases: true
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.RELEASE_GITHUB_TOKEN != '' && secrets.RELEASE_GITHUB_TOKEN || github.token }}
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }}

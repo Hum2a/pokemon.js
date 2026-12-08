@@ -9,6 +9,7 @@
   ],
   "scripts": {
     "data": "npm run data -w @hum2a/pokemon.js",
+    "sync-data": "npm run sync-data -w @hum2a/pokemon.js --",
     "build": "npm run build -w @hum2a/pokemon.js",
     "test": "npm run test -w @hum2a/pokemon.js",
     "lint": "npm run lint -w @hum2a/pokemon.js && npm run lint -w @pokemonjs/docs",
