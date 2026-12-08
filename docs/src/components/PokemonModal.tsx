@@ -50,7 +50,7 @@ export function PokemonModal({ pokemon: p, onClose, onOpen }: { pokemon: Pokemon
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-ink/60 p-0 backdrop-blur-sm sm:items-center sm:p-6" onClick={onClose}>
-      <div className="max-h-[94vh] w-full max-w-5xl overflow-y-auto rounded-t-3xl border-[4px] border-ink bg-cream shadow-[10px_10px_0_0_#16161d] sm:rounded-3xl" onClick={(e) => e.stopPropagation()}>
+      <div className="max-h-[94vh] w-full max-w-5xl overflow-x-hidden overflow-y-auto rounded-t-3xl border-[4px] border-ink bg-cream shadow-[10px_10px_0_0_#16161d] sm:rounded-3xl" onClick={(e) => e.stopPropagation()}>
         {/* header */}
         <div className="sticky top-0 z-10 flex items-center justify-between border-b-[4px] border-ink bg-dex px-5 py-3 text-white">
           <div className="flex items-center gap-3">
@@ -61,7 +61,7 @@ export function PokemonModal({ pokemon: p, onClose, onOpen }: { pokemon: Pokemon
           <button onClick={onClose} className="grid size-9 cursor-pointer place-items-center rounded-full border-[3px] border-ink bg-white text-ink" aria-label="Close"><X size={18} /></button>
         </div>
 
-        <div className="grid gap-6 p-5 md:grid-cols-[320px_1fr]">
+        <div className="grid grid-cols-1 gap-6 p-4 sm:p-5 md:grid-cols-[320px_1fr]">
           {/* left column */}
           <div className="space-y-4">
             <div className="card overflow-hidden">

@@ -168,7 +168,7 @@ export function Api() {
       <SectionTitle kicker="03 · API reference" title={<>The whole <span className="text-dex">toolkit.</span></>}>
         TypeScript-first, ESM + CJS, <code className="rounded bg-ink/10 px-1.5 font-mono text-base">sideEffects: false</code>. Heavy parts (learnsets, calc, battle) live behind their own entry points.
       </SectionTitle>
-      <div className="grid gap-6 lg:grid-cols-[220px_1fr]">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[220px_1fr]">
         <nav className="flex gap-2 overflow-x-auto lg:flex-col">
           {GROUPS.map((x) => (
             <button key={x.id} onClick={() => setActive(x.id)} className={`shrink-0 cursor-pointer rounded-xl border-[3px] border-ink px-3 py-2 text-left font-bold transition ${active === x.id ? 'bg-dex text-white shadow-pop' : 'bg-white hover:bg-cream'}`}>

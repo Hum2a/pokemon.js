@@ -22,7 +22,7 @@ export function Hero({ onOpen }: { onOpen: (p: Pokemon) => void }) {
   return (
     <section className="relative overflow-hidden border-b-[3px] border-ink bg-dex text-white">
       <div className="pointer-events-none absolute inset-0 opacity-15" style={{ backgroundImage: 'radial-gradient(#fff 1.5px, transparent 1.5px)', backgroundSize: '22px 22px' }} />
-      <div className="relative mx-auto grid max-w-7xl gap-12 px-5 pt-14 pb-20 md:px-8 lg:grid-cols-[1.1fr_1fr] lg:pt-20">
+      <div className="relative mx-auto grid grid-cols-1 max-w-7xl gap-12 px-5 pt-14 pb-20 md:px-8 lg:grid-cols-[1.1fr_1fr] lg:pt-20">
         <div>
           <p className="mb-5 inline-flex items-center gap-2 rounded-full border-[3px] border-ink bg-gold px-3 py-1.5 font-pixel text-[9px] text-ink shadow-pop">
             <Sparkles size={14} /> NEW · v0.1.0

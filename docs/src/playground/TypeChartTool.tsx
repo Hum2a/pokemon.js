@@ -10,7 +10,7 @@ export function TypeChartTool() {
   const m = matchups(def);
   const toggle = (t: TypeName) => setDef((d) => (d.includes(t) ? d.filter((x) => x !== t) : d.length >= 2 ? [d[1], t] : [...d, t]));
   return (
-    <div className="grid gap-6 xl:grid-cols-[auto_1fr]">
+    <div className="grid grid-cols-1 gap-6 xl:grid-cols-[auto_1fr]">
       <div className="overflow-x-auto">
         <table className="border-separate border-spacing-0.5 text-[10px]">
           <thead>
@@ -50,7 +50,7 @@ export function TypeChartTool() {
           <p className="mb-2 text-sm font-bold">Pick up to two defending types:</p>
           <div className="flex flex-wrap gap-1.5">{TYPES.map((t) => <TypeBadge key={t} type={t} onClick={() => toggle(t)} active={def.includes(t)} />)}</div>
         </div>
-        <div className="grid gap-3 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           {[
             ['Weak to', Object.entries(m.weaknesses)],
             ['Resists', Object.entries(m.resistances)],

@@ -75,7 +75,7 @@ export function BattleTool() {
         {result && !done && <button className="btn bg-gold" onClick={() => setShown(result.summary.length)}>Skip to end</button>}
         <span className="text-sm text-ink/60">Real Pokémon Showdown engine (@pkmn/sim), running in your browser. Seed {seed}.</span>
       </div>
-      <div className="grid gap-4 md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         <TeamCard name="Red" team={teams[0]} color="#dc0a2d" fainted={fainted('Red')} />
         <TeamCard name="Blue" team={teams[1]} color="#2563eb" fainted={fainted('Blue')} />
       </div>

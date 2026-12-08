@@ -56,7 +56,7 @@ export function App() {
 
       {/* features */}
       <section className="mx-auto max-w-7xl px-5 py-20 md:px-8">
-        <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-4">
+        <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-4">
           {[
             { icon: Feather, title: 'Tree-shakeable', text: 'Each Pokémon is its own named export. Import pikachu and you ship about 6 KB, not the whole Pokédex.', color: '#ffcb05' },
             { icon: BookOpen, title: 'Everything Showdown knows', text: 'Stats, abilities, learnsets for every gen, evolutions, formes, tiers, matchups, sprites and cries.', color: '#9bd4a3' },

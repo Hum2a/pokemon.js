@@ -19,7 +19,7 @@ export function WhosThatTool() {
   };
   const revealed = state !== 'playing';
   return (
-    <div className="grid gap-6 lg:grid-cols-[1fr_1fr]">
+    <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_1fr]">
       <div className="relative overflow-hidden rounded-3xl border-[4px] border-ink bg-[conic-gradient(from_0deg,#ffcb05,#ff9f1c,#ffcb05,#ff9f1c,#ffcb05,#ff9f1c,#ffcb05,#ff9f1c,#ffcb05)] shadow-pop-lg">
         <p className="absolute top-3 left-0 w-full text-center font-pixel text-sm text-[#2563eb] [text-shadow:2px_2px_0_#ffcb05,3px_3px_0_#16161d]">WHO'S THAT POKéMON?</p>
         <div className="grid h-80 place-items-center pt-6">
@@ -70,7 +70,7 @@ export function ShinyTool() {
   };
   const mon = hunt && getPokemon(hunt.mon);
   return (
-    <div className="grid gap-6 lg:grid-cols-2">
+    <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
       <div className="space-y-4">
         <div className="grid grid-cols-2 gap-3">
           <Field label="Game generation">

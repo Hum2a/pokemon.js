@@ -15,7 +15,7 @@ export function StatCalcTool() {
   const setEv = (s: StatID, v: number) => setEvs((e) => ({ ...e, [s]: Math.max(0, Math.min(252, v, 510 - (total - e[s]))) }));
   const evStr = STATS.filter((s) => evs[s]).map((s) => `${s}: ${evs[s]}`).join(', ');
   return (
-    <div className="grid gap-6 lg:grid-cols-2">
+    <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
       <div className="space-y-4">
         <PokemonPicker value={p} onChange={setP} label="Pokémon" />
         <div className="grid grid-cols-2 gap-3">

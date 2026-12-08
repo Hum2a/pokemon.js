@@ -25,6 +25,8 @@
     background-image: radial-gradient(rgba(22, 22, 29, 0.08) 1px, transparent 1px);
     background-size: 18px 18px;
   }
+  /* let grid children shrink so code blocks/tables scroll instead of widening the page */
+  .grid > * { min-width: 0; }
   ::selection { background: var(--color-gold); color: var(--color-ink); }
 }
 
