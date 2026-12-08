@@ -1,3 +1,14 @@
+<p align="center">
+  <img src="https://raw.githubusercontent.com/Hum2a/pokemon.js/main/.github/social-preview.png" alt="pokemon.js: Import any Pokémon. Get everything." width="100%">
+</p>
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/@hum2a/pokemon.js"><img src="https://img.shields.io/npm/v/@hum2a/pokemon.js" alt="npm version"></a>
+  <a href="https://github.com/Hum2a/pokemon.js/actions/workflows/ci.yml"><img src="https://github.com/Hum2a/pokemon.js/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="license: MIT"></a>
+  <a href="https://github.com/Hum2a/pokemon.js/blob/main/packages/pokemon.js/scripts/size.mjs"><img src="https://img.shields.io/badge/bundle_size-~6_kB-brightgreen" alt="tree-shaken bundle size about 6 kB"></a>
+</p>
+
 # pokemon.js
 
 **Import any Pokémon and get everything.** Stats, types, matchups, abilities, learnsets, evolutions, formes, sprites, cries, a stat & damage calculator, Showdown team import/export, random teams and full simulated battles, all typed and tree-shakeable.
@@ -177,3 +188,5 @@ Sprites and cries are URLs on the Pokémon Showdown CDN, not bundled files.
 ## License
 
 MIT © Humza Butt. Bundled Pokémon Showdown data is MIT © Guangcong Luo and contributors; see [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md). Pokémon is © Nintendo / Creatures / GAME FREAK. This is an unofficial fan project.
+
+Contributing, the changelog, and the release setup live in the [GitHub repository](https://github.com/Hum2a/pokemon.js).

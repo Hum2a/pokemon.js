@@ -8,6 +8,7 @@
     "build": "npm run data -w @hum2a/pokemon.js && tsc --noEmit && vite build",
     "preview": "vite preview --host 0.0.0.0",
     "typecheck": "tsc --noEmit",
+    "lint": "oxlint src",
     "deploy": "npm run build && wrangler deploy"
   },
   "dependencies": {

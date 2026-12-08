@@ -8,7 +8,7 @@
  * cRz-Shadows/pokemon-showdown, the fork used by the Pokémon Trainer Tournament Simulator).
  * Then run `npm run data` to regenerate src/generated.
  */
-import { cp, mkdir, access } from 'node:fs/promises';
+import { cp, mkdir, access, readFile, writeFile } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -31,4 +31,22 @@ for (const f of files) {
   console.log('copied', f);
 }
 await cp(join(src, 'LICENSE'), join(dest, 'LICENSE'));
+
+const revision = process.env.SHOWDOWN_REVISION?.trim();
+if (revision) {
+  const readmePath = join(dest, 'README.md');
+  const readme = await readFile(readmePath, 'utf8');
+  const next = readme.replace(/\(commit `[^`]+`\)/, `(commit \`${revision}\`)`);
+  if (next === readme) {
+    console.warn('vendor/showdown/README.md has no `(commit `...`)` marker; left it unchanged');
+  } else {
+    await writeFile(readmePath, next);
+  }
+  await writeFile(
+    join(dest, 'SOURCE'),
+    `repository: https://github.com/cRz-Shadows/pokemon-showdown\nrevision: ${revision}\n`,
+  );
+  console.log('recorded revision', revision);
+}
+
 console.log('Done. Now run: npm run data');

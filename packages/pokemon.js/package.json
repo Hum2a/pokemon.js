@@ -86,8 +86,12 @@
     "dist",
     "LICENSE",
     "THIRD_PARTY_NOTICES.md",
-    "README.md"
+    "README.md",
+    "CHANGELOG.md"
   ],
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
     "data": "node scripts/build-data.mjs",
     "sync-data": "node scripts/sync-data.mjs",
@@ -96,6 +100,9 @@
     "test": "vitest run",
     "pretypecheck": "npm run data",
     "typecheck": "tsc --noEmit",
+    "lint": "oxlint src test",
+    "size": "node scripts/size.mjs",
+    "version": "node ../../scripts/sync-root-changelog.mjs",
     "prepublishOnly": "npm run build && npm test"
   },
   "dependencies": {

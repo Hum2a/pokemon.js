@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640" role="img" aria-labelledby="title desc">
+  <title id="title">pokemon.js</title>
+  <desc id="desc">Import any Pokémon. Get everything. A typed, tree-shakeable Pokémon library.</desc>
+  <defs>
+    <pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.6" fill="#ffffff" opacity="0.16"/>
+    </pattern>
+    <filter id="screenGlow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="0" stdDeviation="6" flood-color="#d8ffe0" flood-opacity="0.45"/>
+    </filter>
+  </defs>
+  <rect width="1280" height="640" fill="#dc0a2d"/>
+  <rect width="1280" height="640" fill="url(#dots)"/>
+
+  <g font-family="Inter, DejaVu Sans, sans-serif">
+    <rect x="64" y="78" width="430" height="42" rx="21" fill="#ffcb05" stroke="#16161d" stroke-width="3"/>
+    <text x="84" y="106" fill="#16161d" font-size="16" font-weight="700" letter-spacing="1.4">TYPED · TREE-SHAKEABLE · MIT</text>
+
+    <text x="68" y="214" fill="#16161d" font-size="92" font-weight="700">pokemon.js</text>
+    <text x="64" y="210" fill="#ffffff" font-size="92" font-weight="700">pokemon.js</text>
+
+    <text x="64" y="278" fill="#ffffff" font-size="40" font-weight="700">Import any Pokémon.</text>
+    <text x="64" y="332" fill="#ffcb05" font-size="44" font-weight="700">Get everything.</text>
+
+    <rect x="72" y="374" width="620" height="72" rx="16" fill="#16161d"/>
+    <rect x="64" y="366" width="620" height="72" rx="16" fill="#fbf6ee" stroke="#16161d" stroke-width="3"/>
+    <text x="88" y="410" fill="#16161d" font-family="JetBrains Mono, DejaVu Sans Mono, monospace" font-size="22" font-weight="500">npm install @hum2a/pokemon.js</text>
+
+    <g font-weight="700">
+      <rect x="72" y="478" width="196" height="86" rx="16" fill="#16161d"/>
+      <rect x="64" y="470" width="196" height="86" rx="16" fill="#ffffff" stroke="#16161d" stroke-width="3"/>
+      <text x="84" y="508" fill="#16161d" font-size="28">1,327</text>
+      <text x="84" y="534" fill="#16161d" font-size="14" opacity="0.62">POKÉMON</text>
+
+      <rect x="284" y="478" width="196" height="86" rx="16" fill="#16161d"/>
+      <rect x="276" y="470" width="196" height="86" rx="16" fill="#ffffff" stroke="#16161d" stroke-width="3"/>
+      <text x="296" y="508" fill="#16161d" font-size="28">~6 KB</text>
+      <text x="296" y="534" fill="#16161d" font-size="14" opacity="0.62">PER IMPORT</text>
+
+      <rect x="496" y="478" width="196" height="86" rx="16" fill="#16161d"/>
+      <rect x="488" y="470" width="196" height="86" rx="16" fill="#ffffff" stroke="#16161d" stroke-width="3"/>
+      <text x="508" y="508" fill="#16161d" font-size="28">Battles</text>
+      <text x="508" y="534" fill="#16161d" font-size="14" opacity="0.62">SHOWDOWN SIM</text>
+    </g>
+  </g>
+
+  <!-- Original Pokédex device. No character artwork. -->
+  <g>
+    <rect x="798" y="58" width="418" height="528" rx="40" fill="#16161d"/>
+    <rect x="786" y="46" width="418" height="528" rx="40" fill="#a4061f" stroke="#16161d" stroke-width="6"/>
+    <circle cx="868" cy="128" r="46" fill="#ffffff" stroke="#16161d" stroke-width="6"/>
+    <circle cx="868" cy="128" r="30" fill="#29a9e0" stroke="#16161d" stroke-width="5"/>
+    <circle cx="858" cy="116" r="8" fill="#ffffff" opacity="0.85"/>
+    <circle cx="948" cy="112" r="12" fill="#ff5a5a" stroke="#16161d" stroke-width="4"/>
+    <circle cx="984" cy="112" r="12" fill="#ffcb05" stroke="#16161d" stroke-width="4"/>
+    <circle cx="1020" cy="112" r="12" fill="#4ade80" stroke="#16161d" stroke-width="4"/>
+
+    <rect x="822" y="186" width="346" height="292" rx="22" fill="#dedede" stroke="#16161d" stroke-width="6"/>
+    <g filter="url(#screenGlow)">
+      <rect x="844" y="208" width="302" height="224" rx="12" fill="#9bd4a3" stroke="#16161d" stroke-width="4"/>
+    </g>
+    <text x="860" y="234" fill="#16161d" font-family="JetBrains Mono, DejaVu Sans Mono, monospace" font-size="13" font-weight="700" opacity="0.7">No.0025</text>
+    <text x="1048" y="234" fill="#16161d" font-family="JetBrains Mono, DejaVu Sans Mono, monospace" font-size="13" font-weight="700" opacity="0.7">ELECTRIC</text>
+    <!-- Geometric spark, not a species sprite. -->
+    <polygon points="1008,268 968,332 994,332 974,404 1046,316 1014,316 1038,268" fill="#ffcb05" stroke="#16161d" stroke-width="4" stroke-linejoin="round"/>
+    <text x="960" y="456" text-anchor="middle" fill="#16161d" font-family="Inter, DejaVu Sans, sans-serif" font-size="16" font-weight="700">pokemon.js</text>
+
+    <rect x="844" y="500" width="72" height="28" rx="8" fill="#16161d"/>
+    <rect x="932" y="500" width="110" height="18" rx="9" fill="#16161d" opacity="0.85"/>
+    <circle cx="1108" cy="510" r="16" fill="#ffcb05" stroke="#16161d" stroke-width="4"/>
+  </g>
+</svg>

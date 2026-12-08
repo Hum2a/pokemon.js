@@ -1,0 +1,45 @@
+name: Bug report
+description: Something in pokemon.js or the docs site is wrong
+title: "bug: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting this. A small reproduction helps more than a long description.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Reproduction
+      description: A snippet, a Showdown paste, or the steps you took. Include the import path (`@hum2a/pokemon.js`, `/learnsets`, `/calc`, or `/battle`).
+      render: ts
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Output of `npm ls @hum2a/pokemon.js`, or the git commit if you are on a checkout.
+      placeholder: 0.1.0
+    validations:
+      required: true
+  - type: input
+    id: runtime
+    attributes:
+      label: Runtime
+      description: Node version, browser, or bundler. Node 18 or newer.
+      placeholder: Node 22, Vite 8
+    validations:
+      required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else
+      description: Screenshots, the docs page, or whether this is data from the vendored Showdown snapshot.

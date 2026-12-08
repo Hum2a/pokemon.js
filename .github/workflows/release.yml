@@ -1,0 +1,57 @@
+name: Release
+
+# On every push to main, Changesets either opens (or updates) a "Version Packages"
+# pull request, or publishes @hum2a/pokemon.js if that PR has already been merged.
+#
+# Publishing prefers npm trusted publishing (OIDC, id-token: write, provenance).
+# If that is rejected and the NPM_TOKEN secret is set, scripts/release-publish.mjs
+# retries with the token. A configured token makes npm skip OIDC, which is why
+# the token is stripped for the first attempt. Details: docs/RELEASING.md.
+#
+# Do not set registry-url on setup-node. That writes an _authToken line into
+# .npmrc and npm then skips the OIDC exchange even when the token is empty.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pull-requests: write
+  id-token: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      # Node 22's bundled npm is too old for trusted publishing. npm 11.5.1 or newer is required.
+      - run: npm install -g npm@^11.5.1
+
+      - run: npm ci
+
+      - name: Create Release Pull Request or Publish
+        uses: changesets/action@v1
+        with:
+          # Input names match changesets/action@v1 (publish, version, commit, title).
+          publish: node scripts/release-publish.mjs
+          version: npm run version-packages
+          commit: "chore: version packages"
+          title: "chore: version packages"
+          createGithubReleases: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}

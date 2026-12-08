@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Docs and playground
+    url: https://pokemonjs.humza.website
+    about: The Pokédex, API reference, and playground.
+  - name: Security report
+    url: https://github.com/Hum2a/pokemon.js/security/advisories/new
+    about: Report a vulnerability privately. Please do not open a public issue.
