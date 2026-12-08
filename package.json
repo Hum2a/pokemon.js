@@ -1,0 +1,19 @@
+{
+  "name": "pokemonjs-workspace",
+  "private": true,
+  "version": "0.0.0",
+  "description": "pokemon.js and its documentation site.",
+  "workspaces": [
+    "packages/pokemon.js",
+    "docs"
+  ],
+  "scripts": {
+    "data": "npm run data -w @hum2a/pokemon.js",
+    "build": "npm run build -w @hum2a/pokemon.js",
+    "test": "npm run test -w @hum2a/pokemon.js",
+    "typecheck": "npm run typecheck -w @hum2a/pokemon.js && npm run typecheck -w @pokemonjs/docs",
+    "docs:dev": "npm run dev -w @pokemonjs/docs",
+    "docs:build": "npm run build -w @pokemonjs/docs",
+    "docs:deploy": "npm run deploy -w @pokemonjs/docs"
+  }
+}

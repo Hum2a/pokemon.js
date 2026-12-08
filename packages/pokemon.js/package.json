@@ -1,0 +1,115 @@
+{
+  "name": "@hum2a/pokemon.js",
+  "version": "0.1.0",
+  "description": "Import any Pokémon and get everything: stats, types, matchups, abilities, learnsets, evolutions, sprites, cries, a stat & damage calculator, Showdown team import/export, random teams and full simulated battles. Built on Pokémon Showdown data.",
+  "license": "MIT",
+  "author": "Humza Butt (https://github.com/Hum2a)",
+  "homepage": "https://pokemonjs.humza.website",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Hum2a/pokemon.js.git",
+    "directory": "packages/pokemon.js"
+  },
+  "bugs": {
+    "url": "https://github.com/Hum2a/pokemon.js/issues"
+  },
+  "keywords": [
+    "pokemon",
+    "pokedex",
+    "pokemon-showdown",
+    "showdown",
+    "typescript",
+    "learnset",
+    "damage-calculator",
+    "type-chart",
+    "battle-simulator"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    },
+    "./learnsets": {
+      "import": {
+        "types": "./dist/learnsets.d.ts",
+        "default": "./dist/learnsets.js"
+      },
+      "require": {
+        "types": "./dist/learnsets.d.cts",
+        "default": "./dist/learnsets.cjs"
+      }
+    },
+    "./teams": {
+      "import": {
+        "types": "./dist/teams.d.ts",
+        "default": "./dist/teams.js"
+      },
+      "require": {
+        "types": "./dist/teams.d.cts",
+        "default": "./dist/teams.cjs"
+      }
+    },
+    "./calc": {
+      "import": {
+        "types": "./dist/calc.d.ts",
+        "default": "./dist/calc.js"
+      },
+      "require": {
+        "types": "./dist/calc.d.cts",
+        "default": "./dist/calc.cjs"
+      }
+    },
+    "./battle": {
+      "import": {
+        "types": "./dist/battle.d.ts",
+        "default": "./dist/battle.js"
+      },
+      "require": {
+        "types": "./dist/battle.d.cts",
+        "default": "./dist/battle.cjs"
+      }
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md",
+    "README.md"
+  ],
+  "scripts": {
+    "data": "node scripts/build-data.mjs",
+    "sync-data": "node scripts/sync-data.mjs",
+    "build": "npm run data && tsup",
+    "pretest": "npm run data",
+    "test": "vitest run",
+    "pretypecheck": "npm run data",
+    "typecheck": "tsc --noEmit",
+    "prepublishOnly": "npm run build && npm test"
+  },
+  "dependencies": {
+    "@pkmn/sim": "^0.11.2",
+    "@smogon/calc": "^0.12.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "esbuild": "^0.25.0",
+    "tsup": "^8.5.0",
+    "typescript": "~5.9.3",
+    "vitest": "^3.2.4"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
