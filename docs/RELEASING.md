@@ -11,7 +11,10 @@ This follows the same shape as [bombaclart.js](https://github.com/Hum2a/bombacla
 3. Merging the version PR runs the workflow again. There is nothing left to version, so it publishes `@hum2a/pokemon.js`, pushes a git tag, and creates a GitHub Release from the changelog.
 4. A push to `main` also runs [`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml), which builds `docs/` and deploys the Worker.
 
-Until npm auth and the Cloudflare secrets exist, those two workflows fail on `main` and deploy nothing and publish nothing. Pull-request CI does not deploy or publish.
+The two workflows are independent, and pull-request CI does neither:
+
+- **Deploy docs** stops at the credential check when `CLOUDFLARE_API_TOKEN` or `CLOUDFLARE_ACCOUNT_ID` is missing, and deploys nothing.
+- **Release** does not need npm credentials to open or update the version pull request. npm auth is only required when there is nothing left to version and the workflow tries to publish. Until trusted publishing or `NPM_TOKEN` is set, that publish step fails and nothing is published. A push that still has pending changesets can open the version pull request with no npm auth.
 
 `0.1.0` is in the tree and has never been published. The first successful publish of that version is the initial release. After it is on npm, a `main` push with no pending changeset publishes nothing.
 

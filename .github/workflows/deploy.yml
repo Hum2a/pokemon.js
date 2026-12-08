@@ -16,6 +16,12 @@ on:
     branches: [main]
   workflow_dispatch:
 
+# One deploy at a time. A newer push cancels a run that has not finished,
+# so an older build cannot be the one that lands on the Worker.
+concurrency:
+  group: deploy-docs
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
