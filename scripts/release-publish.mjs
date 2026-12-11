@@ -4,8 +4,9 @@
  *
  * Trusted publishing (OIDC) is the path we try first. npm skips OIDC when
  * NPM_TOKEN or NODE_AUTH_TOKEN is set, or when .npmrc contains an _authToken
- * line (actions/setup-node writes one whenever registry-url is set). Those
- * are removed for the first attempt. If that attempt fails with an
+ * line (actions/setup-node writes one whenever registry-url is set, into
+ * the file named by NPM_CONFIG_USERCONFIG, not ~/.npmrc). Those are removed
+ * for the first attempt. If that attempt fails with an
  * authentication error and NPM_TOKEN is present, we retry with the token.
  * See docs/RELEASING.md.
  */
@@ -41,7 +42,7 @@ function publish(env) {
   };
 }
 
-const userNpmrc = join(homedir(), '.npmrc');
+const userNpmrc = process.env.NPM_CONFIG_USERCONFIG || join(homedir(), '.npmrc');
 const projectNpmrc = join(process.cwd(), '.npmrc');
 
 scrubAuthToken(userNpmrc);

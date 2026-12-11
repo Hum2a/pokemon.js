@@ -10,6 +10,9 @@ name: Release
 #
 # dry_run runs checkout, install, build, test, lint, the version bump, and the
 # "already on npm" check. It does not publish, push, or open a GitHub Release.
+# A real run pushes the commit and tag before publishing, so a rejected push
+# never uploads a version. If the push lands and publish fails, run the
+# workflow again: the tag already on HEAD is published without another bump.
 #
 # A push of the version commit to main fails when branch protection blocks
 # the Actions GITHUB_TOKEN. This workflow does not use a bypass token.
@@ -26,7 +29,7 @@ on:
           - major
         default: patch
       dry_run:
-        description: Run everything except publish and push
+        description: Skip npm publish, the git push, and the GitHub Release
         type: boolean
         default: false
 
@@ -58,8 +61,8 @@ jobs:
           cache: npm
           registry-url: https://registry.npmjs.org
 
-      # Node 22's bundled npm is too old for trusted publishing. npm 11.5.1 or newer is required.
-      - run: npm install -g npm@latest
+      # Node 22's bundled npm is too old for trusted publishing. Stay on npm 11.5.x.
+      - run: npm install -g npm@^11.5.1
 
       - run: npm ci
 
@@ -78,30 +81,73 @@ jobs:
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          npm version "${{ inputs.bump }}" -w @hum2a/pokemon.js --no-git-tag-version
-          version="$(node -p "require('./packages/pokemon.js/package.json').version")"
-          echo "version=${version}" >> "$GITHUB_OUTPUT"
-          set +e
-          npm view "@hum2a/pokemon.js@${version}" version >/dev/null 2>/tmp/npm-view.err
-          view_code=$?
-          set -e
-          if [ "$view_code" -eq 0 ]; then
-            echo "::error::@hum2a/pokemon.js@${version} is already on npm. Refusing to publish it again."
-            exit 1
-          fi
-          if ! grep -q 'E404' /tmp/npm-view.err; then
-            echo "::error::Could not confirm whether @hum2a/pokemon.js@${version} is already published."
+
+          version_on_npm() {
+            set +e
+            npm view "@hum2a/pokemon.js@$1" version >/dev/null 2>/tmp/npm-view.err
+            local view_code=$?
+            set -e
+            if [ "$view_code" -eq 0 ]; then
+              return 0
+            fi
+            if grep -q 'E404' /tmp/npm-view.err; then
+              return 1
+            fi
+            echo "::error::Could not confirm whether @hum2a/pokemon.js@$1 is already published."
             cat /tmp/npm-view.err
             exit 1
+          }
+
+          current="$(node -p "require('./packages/pokemon.js/package.json').version")"
+          resume=0
+          if git rev-parse -q --verify "refs/tags/v${current}^{}" >/dev/null \
+            && [ "$(git rev-parse "v${current}^{}")" = "$(git rev-parse HEAD)" ] \
+            && ! version_on_npm "$current"; then
+            resume=1
+            version="$current"
+            echo "v${version} is already on HEAD and is not on npm. Publishing that version without another bump."
+          else
+            npm version "${{ inputs.bump }}" -w @hum2a/pokemon.js --no-git-tag-version
+            version="$(node -p "require('./packages/pokemon.js/package.json').version")"
+            if version_on_npm "$version"; then
+              echo "::error::@hum2a/pokemon.js@${version} is already on npm. Refusing to publish it again."
+              exit 1
+            fi
+            git add -A
+            if [ -z "$(git status --porcelain)" ]; then
+              echo "::error::npm version ${{ inputs.bump }} did not change any files."
+              exit 1
+            fi
+            git commit -m "chore: release @hum2a/pokemon.js@${version}"
+            git tag -a "v${version}" -m "@hum2a/pokemon.js@${version}"
+            echo "Bumped @hum2a/pokemon.js to ${version}."
           fi
-          git add -A
-          if [ -z "$(git status --porcelain)" ]; then
-            echo "::error::npm version ${{ inputs.bump }} did not change any files."
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+
+          git fetch origin main
+          head="$(git rev-parse HEAD)"
+          base="$(git rev-parse origin/main)"
+          parent="$(git rev-parse HEAD^)"
+          if [ "$head" != "$base" ] && [ "$parent" != "$base" ]; then
+            echo "::error::origin/main moved during this run (${base}). Refusing to push a release that is not based on current main."
             exit 1
           fi
-          git commit -m "chore: release @hum2a/pokemon.js@${version}"
-          git tag -a "v${version}" -m "@hum2a/pokemon.js@${version}"
-          echo "Bumped @hum2a/pokemon.js to ${version} (dry_run=${{ inputs.dry_run }})."
+          echo "resume=${resume} dry_run=${{ inputs.dry_run }}"
+
+      - name: Push version commit and tag
+        if: ${{ !inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          version="${{ steps.bump.outputs.version }}"
+          git fetch origin main
+          head="$(git rev-parse HEAD)"
+          base="$(git rev-parse origin/main)"
+          parent="$(git rev-parse HEAD^)"
+          if [ "$head" != "$base" ] && [ "$parent" != "$base" ]; then
+            echo "::error::origin/main moved before the push. Nothing was published."
+            exit 1
+          fi
+          git push --atomic origin "HEAD:main" "refs/tags/v${version}"
 
       - name: Publish to npm
         if: ${{ !inputs.dry_run }}
@@ -109,14 +155,6 @@ jobs:
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: node scripts/release-publish.mjs
-
-      - name: Push version commit and tag
-        if: ${{ !inputs.dry_run }}
-        run: |
-          set -euo pipefail
-          version="${{ steps.bump.outputs.version }}"
-          git push origin HEAD:main
-          git push origin "v${version}"
 
       - name: Create GitHub Release
         if: ${{ !inputs.dry_run }}

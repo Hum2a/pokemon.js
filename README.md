@@ -203,7 +203,7 @@ closestByStats({ atk: 150, spe: 150 })
 
 ## Releasing
 
-Maintainers publish `@hum2a/pokemon.js` from GitHub: **Actions** → **Release** → **Run workflow**, then pick a `patch`, `minor`, or `major` bump (default `patch`). The workflow builds, tests, lints, bumps `packages/pokemon.js`, publishes to npm, pushes the version commit and tag to `main`, and opens a GitHub Release. Check **dry run** to do all of that except the publish and the push.
+Maintainers publish `@hum2a/pokemon.js` from GitHub: **Actions** → **Release** → **Run workflow**, then pick a `patch`, `minor`, or `major` bump (default `patch`). The workflow builds, tests, lints, bumps `packages/pokemon.js`, pushes the version commit and tag to `main`, publishes to npm, and opens a GitHub Release. Check **dry run** to do all of that except the npm publish, the push, and the GitHub Release.
 
 One-time setup on npmjs.com, after the package exists: open `@hum2a/pokemon.js` → **Settings** → **Trusted publisher** → **GitHub Actions**, with owner `Hum2a`, repository `pokemon.js`, and workflow filename `release.yml`. Leave the environment name empty. Full notes, including the `NPM_TOKEN` fallback, are in [docs/RELEASING.md](./docs/RELEASING.md).
 

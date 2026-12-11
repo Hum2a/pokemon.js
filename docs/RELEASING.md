@@ -9,15 +9,15 @@ Publishing is on demand from [`.github/workflows/release.yml`](../.github/workfl
 1. On GitHub: **Actions** → **Release** → **Run workflow** on `main`. Choose `patch` (the default), `minor`, or `major`. **dry run** runs the same steps and then stops before `npm publish`, the push, and the GitHub Release.
 2. The workflow checks out full history, installs with `npm ci` on Node 22, and runs `build`, `test`, and `lint`.
 3. It refuses to continue when the worktree is dirty, or when the bumped version is already on npm.
-4. `npm version` bumps `packages/pokemon.js` only (the docs workspace is private). The job commits that bump and tags `v<version>`.
-5. `scripts/release-publish.mjs` publishes `@hum2a/pokemon.js` with provenance (`--access public`). Trusted publishing is tried first. If npm rejects that and the `NPM_TOKEN` secret is set, it retries with the token.
-6. The job pushes the commit and tag to `main`, then opens a GitHub Release for that tag with generated notes.
+4. `npm version` bumps `packages/pokemon.js` only (the docs workspace is private). The job commits that bump and tags `v<version>`. If that tag is already on `HEAD` and the version is not on npm (a previous run pushed, then failed to publish), it keeps that version instead of bumping again.
+5. It fetches `origin/main` and stops if this run is not based on current `main`. It then pushes the commit and tag together (`git push --atomic`) **before** publishing. A rejected push publishes nothing.
+6. `scripts/release-publish.mjs` publishes `@hum2a/pokemon.js` with provenance (`--access public`). Trusted publishing is tried first. If npm rejects that and the `NPM_TOKEN` secret is set, it retries with the token. The job then opens a GitHub Release for that tag with generated notes.
 
-A push to `main` still runs **Deploy docs**, which builds `docs/` and deploys the Worker. Pull-request CI does not publish.
+A normal push to `main` still runs **Deploy docs**, which builds `docs/` and deploys the Worker. The release job pushes with the default `GITHUB_TOKEN`, and that push does not trigger other workflows, so a release does not by itself deploy the docs. Pull-request CI does not publish.
 
 `0.1.0` is in the tree and has never been published. The first workflow run bumps past it (a `patch` run publishes `0.1.1`). To put `0.1.0` itself on npm, publish that version once from a machine before using the workflow, as in the setup below.
 
-Changeset files (`.changeset/*.md`, `npm run changeset`) are still how contributors note user-facing changes. This workflow does not consume them. The GitHub Release notes are generated from commits since the previous tag.
+GitHub Release notes are generated from commits since the previous tag. Changeset files are not consumed by any workflow, and a pull request does not need one.
 
 ## Why this shape
 
@@ -49,7 +49,7 @@ On npm: package `@hum2a/pokemon.js` → **Settings** → **Trusted Publisher** �
 | Workflow filename | `release.yml` |
 | Environment name | leave empty |
 
-The workflow filename is the file name only, not `.github/workflows/release.yml`. The release job does not set a GitHub Environment, so the environment field stays blank. The job requests `id-token: write` and `contents: write`, and runs on `ubuntu-latest` (a GitHub-hosted runner, which trusted publishing requires). It installs `npm@latest` because trusted publishing and provenance need npm 11.5.1 or newer.
+The workflow filename is the file name only, not `.github/workflows/release.yml`. The release job does not set a GitHub Environment, so the environment field stays blank. The job requests `id-token: write` and `contents: write`, and runs on `ubuntu-latest` (a GitHub-hosted runner, which trusted publishing requires). It installs `npm@^11.5.1` because trusted publishing and provenance need npm 11.5.1 or newer.
 
 Provenance is requested with `NPM_CONFIG_PROVENANCE=true`. On a trusted publish, npm attaches the provenance attestation to the version.
 
@@ -57,7 +57,7 @@ Provenance is requested with `NPM_CONFIG_PROVENANCE=true`. On a trusted publish,
 
 GitHub → **Settings** → **Actions** → **General** → **Workflow permissions**: Read and write permissions. The release workflow's own `permissions` block asks for `contents: write` and `id-token: write`. The repository setting has to allow at least that.
 
-The workflow pushes the version commit to `main` with the default `GITHUB_TOKEN`. If `main` is protected so that Actions cannot push (required pull request, or a ruleset that does not allow the Actions app), that push fails. There is no personal-access-token bypass in the workflow. Allow the GitHub Actions bot to push to `main`, or merge the version commit another way after a dry run, before relying on a real publish. A real run publishes before it pushes, so a blocked push leaves the new version on npm without the matching commit on `main`.
+The workflow pushes the version commit to `main` with the default `GITHUB_TOKEN`, and it does that before `npm publish`. If `main` is protected so that Actions cannot push (required pull request, or a ruleset that does not allow the Actions app), that push fails and nothing is published. There is no personal-access-token bypass. A dry run does not push, so it cannot prove this access. Before the first real release, confirm in the branch ruleset that the GitHub Actions app may push to `main`. If a run pushes and then fails to publish, run the workflow again: the existing `v<version>` tag on `HEAD` is published without a further bump.
 
 ### 4. Fallback: `NPM_TOKEN`
 
@@ -71,7 +71,7 @@ npm → **Access Tokens** → **Generate Token** → **Granular Access Token**:
 
 Store it as the Actions secret **`NPM_TOKEN`**.
 
-`scripts/release-publish.mjs` tries OIDC first. It removes `NPM_TOKEN` and `NODE_AUTH_TOKEN` from the environment and strips `//registry.npmjs.org/:_authToken=` from `.npmrc`, because `actions/setup-node` writes that line when `registry-url` is set and npm then skips OIDC even if the token is empty. If the OIDC attempt fails with an authentication error and `NPM_TOKEN` is present, the script retries with `NODE_AUTH_TOKEN` and still asks for provenance. A configured token does not replace a working trusted publisher. It is only used when the OIDC attempt fails.
+`scripts/release-publish.mjs` tries OIDC first. It removes `NPM_TOKEN` and `NODE_AUTH_TOKEN` from the environment and strips `//registry.npmjs.org/:_authToken=` from the npmrc `actions/setup-node` actually writes (`NPM_CONFIG_USERCONFIG`), because that line makes npm skip OIDC even when the token is empty. If the OIDC attempt fails with an authentication error and `NPM_TOKEN` is present, the script retries with `NODE_AUTH_TOKEN` and still asks for provenance. A configured token does not replace a working trusted publisher. It is only used when the OIDC attempt fails.
 
 After the trusted publisher in step 2 works, delete `NPM_TOKEN` if you do not want that fallback. Leaving it set means a failed OIDC attempt can still publish with the long-lived token.
 
