@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to [`@hum2a/pokemon.js`](./packages/pokemon.js) are recorded by [Changesets](https://github.com/changesets/changesets) when a release pull request is opened. The same text lives in [`packages/pokemon.js/CHANGELOG.md`](./packages/pokemon.js/CHANGELOG.md), which is the copy published to npm and used for GitHub Releases.
+All notable changes to [`@hum2a/pokemon.js`](./packages/pokemon.js) are listed below. The same text lives in [`packages/pokemon.js/CHANGELOG.md`](./packages/pokemon.js/CHANGELOG.md), which is the copy published to npm. GitHub Release notes are generated from commits.
 
 # @hum2a/pokemon.js
 

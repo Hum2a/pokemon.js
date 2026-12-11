@@ -4,8 +4,8 @@
 
 ## Changeset
 
-- [ ] I added a changeset (`npm run changeset`) for a user-facing change to `@hum2a/pokemon.js`
-- [ ] No changeset: this does not change published behaviour (docs, CI, or tooling), or this data refresh does not need to be called out in the next npm release
+- [ ] The pull request describes any user-facing change to `@hum2a/pokemon.js` (release notes are generated from commits; changesets are not used)
+- [ ] No user-facing package change (docs, CI, tooling, or a data refresh that does not need to be called out)
 
 ## Checks
 

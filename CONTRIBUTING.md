@@ -23,13 +23,7 @@ npm run docs:dev
 ## Pull requests
 
 - Open a pull request against `main`. The CI workflow lints, typechecks, tests, builds the package and the docs, and checks the tree-shaken bundle size.
-- For a user-facing change to `@hum2a/pokemon.js`, add a changeset from the repo root:
-
-  ```bash
-  npm run changeset
-  ```
-
-  That writes a markdown file under `.changeset/`. Say what changed and whether it is a patch, minor, or major bump. Docs-only and tooling-only pull requests do not need one. The docs package is private and ignored by Changesets.
+- Describe a user-facing change in the pull request. The release workflow does not read Changesets. GitHub Release notes are generated from commits.
 
 - Keep the public API typed. New data should come from the Showdown snapshot rather than a hand-written table, unless it is derived (matchups, tags, sprite URLs).
 - The calc entry point stays a thin wrapper around `@smogon/calc`. The battle entry point stays a thin wrapper around `@pkmn/sim`. Don't reimplement those engines.
@@ -46,11 +40,13 @@ npm test
 
 `SHOWDOWN_REVISION` updates `packages/pokemon.js/vendor/showdown/README.md` and `packages/pokemon.js/vendor/showdown/SOURCE`. Leave it unset and the script only copies files. Run the command from the repository root.
 
-You can also run the **Refresh Showdown data** workflow (`workflow_dispatch`, or the Monday schedule). It opens a pull request. Add a changeset on that pull request if the snapshot change should be called out in the next release.
+You can also run the **Refresh Showdown data** workflow (`workflow_dispatch`, or the Monday schedule). It opens a pull request. Call out a snapshot change in that pull request if it should show up in the next release notes.
 
 ## Releasing
 
-Maintainers release with Changesets. The steps, the Cloudflare and npm secrets, and the suggested branch protection are in [docs/RELEASING.md](./docs/RELEASING.md).
+Maintainers cut a release from the Actions tab: **Release** → **Run workflow**, then choose `patch`, `minor`, or `major`. A dry run skips the npm publish, the push to `main`, and the GitHub Release.
+
+One-time npm setup: package **Settings** → **Trusted publisher** → **GitHub Actions**, owner `Hum2a`, repository `pokemon.js`, workflow filename `release.yml`. The Cloudflare secrets, the `NPM_TOKEN` fallback, and branch protection are in [docs/RELEASING.md](./docs/RELEASING.md).
 
 ## Conduct and security
 
