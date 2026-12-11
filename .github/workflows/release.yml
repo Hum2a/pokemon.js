@@ -1,36 +1,53 @@
 name: Release
 
-# On every push to main, Changesets either opens (or updates) a "Version Packages"
-# pull request, or publishes @hum2a/pokemon.js if that PR has already been merged.
+# On-demand publish of @hum2a/pokemon.js (packages/pokemon.js).
+# Actions tab → Release → Run workflow → pick patch, minor, or major.
 #
-# Publishing prefers npm trusted publishing (OIDC, id-token: write, provenance).
-# If that is rejected and the NPM_TOKEN secret is set, scripts/release-publish.mjs
-# retries with the token. A configured token makes npm skip OIDC, which is why
-# the token is stripped for the first attempt. Details: docs/RELEASING.md.
+# Trusted publishing (OIDC) is the path. setup-node's registry-url writes an
+# _authToken line; scripts/release-publish.mjs removes it for the OIDC attempt
+# and, if that is rejected and the NPM_TOKEN secret is set, retries with
+# NODE_AUTH_TOKEN. Details: docs/RELEASING.md.
 #
-# Do not set registry-url on setup-node. That writes an _authToken line into
-# .npmrc and npm then skips the OIDC exchange even when the token is empty.
+# dry_run runs checkout, install, build, test, lint, the version bump, and the
+# "already on npm" check. It does not publish, push, or open a GitHub Release.
+#
+# A push of the version commit to main fails when branch protection blocks
+# the Actions GITHUB_TOKEN. This workflow does not use a bypass token.
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
+    inputs:
+      bump:
+        description: Semver bump for @hum2a/pokemon.js
+        type: choice
+        options:
+          - patch
+          - minor
+          - major
+        default: patch
+      dry_run:
+        description: Run everything except publish and push
+        type: boolean
+        default: false
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-npm
   cancel-in-progress: false
 
 permissions:
-  contents: write
-  pull-requests: write
   id-token: write
+  contents: write
 
 jobs:
   release:
-    # workflow_dispatch can target any branch. Publishing stays on main.
-    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
+      - name: Require main
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::Publish runs from main only (this run is ${{ github.ref }})."
+          exit 1
+
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
@@ -39,24 +56,76 @@ jobs:
         with:
           node-version: 22
           cache: npm
+          registry-url: https://registry.npmjs.org
 
       # Node 22's bundled npm is too old for trusted publishing. npm 11.5.1 or newer is required.
-      - run: npm install -g npm@^11.5.1
+      - run: npm install -g npm@latest
 
       - run: npm ci
 
-      - name: Create Release Pull Request or Publish
-        uses: changesets/action@v1
-        with:
-          # Input names match changesets/action@v1 (publish, version, commit, title).
-          # A PAT or GitHub App token (RELEASE_GITHUB_TOKEN) is what makes the
-          # version pull request run CI. Pushes from the default GITHUB_TOKEN do not.
-          github-token: ${{ secrets.RELEASE_GITHUB_TOKEN != '' && secrets.RELEASE_GITHUB_TOKEN || github.token }}
-          publish: node scripts/release-publish.mjs
-          version: npm run version-packages
-          commit: "chore: version packages"
-          title: "chore: version packages"
-          createGithubReleases: true
+      - run: npm run build
+      - run: npm test
+      - run: npm run lint
+
+      - name: Bump version
+        id: bump
+        run: |
+          set -euo pipefail
+          if [ -n "$(git status --porcelain)" ]; then
+            echo "::error::Working tree is dirty. Refusing to bump or publish."
+            git status --porcelain
+            exit 1
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          npm version "${{ inputs.bump }}" -w @hum2a/pokemon.js --no-git-tag-version
+          version="$(node -p "require('./packages/pokemon.js/package.json').version")"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          set +e
+          npm view "@hum2a/pokemon.js@${version}" version >/dev/null 2>/tmp/npm-view.err
+          view_code=$?
+          set -e
+          if [ "$view_code" -eq 0 ]; then
+            echo "::error::@hum2a/pokemon.js@${version} is already on npm. Refusing to publish it again."
+            exit 1
+          fi
+          if ! grep -q 'E404' /tmp/npm-view.err; then
+            echo "::error::Could not confirm whether @hum2a/pokemon.js@${version} is already published."
+            cat /tmp/npm-view.err
+            exit 1
+          fi
+          git add -A
+          if [ -z "$(git status --porcelain)" ]; then
+            echo "::error::npm version ${{ inputs.bump }} did not change any files."
+            exit 1
+          fi
+          git commit -m "chore: release @hum2a/pokemon.js@${version}"
+          git tag -a "v${version}" -m "@hum2a/pokemon.js@${version}"
+          echo "Bumped @hum2a/pokemon.js to ${version} (dry_run=${{ inputs.dry_run }})."
+
+      - name: Publish to npm
+        if: ${{ !inputs.dry_run }}
         env:
-          GITHUB_TOKEN: ${{ secrets.RELEASE_GITHUB_TOKEN != '' && secrets.RELEASE_GITHUB_TOKEN || github.token }}
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: node scripts/release-publish.mjs
+
+      - name: Push version commit and tag
+        if: ${{ !inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          version="${{ steps.bump.outputs.version }}"
+          git push origin HEAD:main
+          git push origin "v${version}"
+
+      - name: Create GitHub Release
+        if: ${{ !inputs.dry_run }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version="${{ steps.bump.outputs.version }}"
+          gh release create "v${version}" \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "v${version}" \
+            --generate-notes

@@ -201,6 +201,12 @@ closestByStats({ atk: 150, spe: 150 })
 
 `sideEffects: false`. Full TypeScript types.
 
+## Releasing
+
+Maintainers publish `@hum2a/pokemon.js` from GitHub: **Actions** → **Release** → **Run workflow**, then pick a `patch`, `minor`, or `major` bump (default `patch`). The workflow builds, tests, lints, bumps `packages/pokemon.js`, publishes to npm, pushes the version commit and tag to `main`, and opens a GitHub Release. Check **dry run** to do all of that except the publish and the push.
+
+One-time setup on npmjs.com, after the package exists: open `@hum2a/pokemon.js` → **Settings** → **Trusted publisher** → **GitHub Actions**, with owner `Hum2a`, repository `pokemon.js`, and workflow filename `release.yml`. Leave the environment name empty. Full notes, including the `NPM_TOKEN` fallback, are in [docs/RELEASING.md](./docs/RELEASING.md).
+
 ## Development
 
 ```bash

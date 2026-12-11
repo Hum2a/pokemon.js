@@ -50,7 +50,9 @@ You can also run the **Refresh Showdown data** workflow (`workflow_dispatch`, or
 
 ## Releasing
 
-Maintainers release with Changesets. The steps, the Cloudflare and npm secrets, and the suggested branch protection are in [docs/RELEASING.md](./docs/RELEASING.md).
+Maintainers cut a release from the Actions tab: **Release** → **Run workflow**, then choose `patch`, `minor`, or `major`. A dry run skips the npm publish and the push to `main`.
+
+One-time npm setup: package **Settings** → **Trusted publisher** → **GitHub Actions**, owner `Hum2a`, repository `pokemon.js`, workflow filename `release.yml`. The Cloudflare secrets, the `NPM_TOKEN` fallback, and branch protection are in [docs/RELEASING.md](./docs/RELEASING.md).
 
 ## Conduct and security
 
