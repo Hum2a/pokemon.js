@@ -72,6 +72,8 @@ jobs:
 
       - name: Bump version
         id: bump
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           if [ -n "$(git status --porcelain)" ]; then
@@ -99,13 +101,26 @@ jobs:
           }
 
           current="$(node -p "require('./packages/pokemon.js/package.json').version")"
-          resume=0
+          tag_at_head=0
           if git rev-parse -q --verify "refs/tags/v${current}^{}" >/dev/null \
-            && [ "$(git rev-parse "v${current}^{}")" = "$(git rev-parse HEAD)" ] \
-            && ! version_on_npm "$current"; then
-            resume=1
+            && [ "$(git rev-parse "v${current}^{}")" = "$(git rev-parse HEAD)" ]; then
+            tag_at_head=1
+          fi
+          release_missing=0
+          if [ "$tag_at_head" -eq 1 ]; then
+            if ! gh release view "v${current}" >/dev/null 2>&1; then
+              release_missing=1
+            fi
+          fi
+
+          skip_publish=false
+          if [ "$tag_at_head" -eq 1 ] && ! version_on_npm "$current"; then
             version="$current"
             echo "v${version} is already on HEAD and is not on npm. Publishing that version without another bump."
+          elif [ "$tag_at_head" -eq 1 ] && [ "$release_missing" -eq 1 ]; then
+            version="$current"
+            skip_publish=true
+            echo "v${version} is on npm and on HEAD, and the GitHub Release is missing. Creating the release without another bump."
           else
             npm version "${{ inputs.bump }}" -w @hum2a/pokemon.js --no-git-tag-version
             version="$(node -p "require('./packages/pokemon.js/package.json').version")"
@@ -113,6 +128,8 @@ jobs:
               echo "::error::@hum2a/pokemon.js@${version} is already on npm. Refusing to publish it again."
               exit 1
             fi
+            node scripts/release-changelog.mjs "$version"
+            node scripts/sync-root-changelog.mjs
             git add -A
             if [ -z "$(git status --porcelain)" ]; then
               echo "::error::npm version ${{ inputs.bump }} did not change any files."
@@ -123,6 +140,7 @@ jobs:
             echo "Bumped @hum2a/pokemon.js to ${version}."
           fi
           echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "skip_publish=${skip_publish}" >> "$GITHUB_OUTPUT"
 
           git fetch origin main
           head="$(git rev-parse HEAD)"
@@ -150,7 +168,7 @@ jobs:
           git push --atomic origin "HEAD:main" "refs/tags/v${version}"
 
       - name: Publish to npm
-        if: ${{ !inputs.dry_run }}
+        if: ${{ !inputs.dry_run && steps.bump.outputs.skip_publish != 'true' }}
         env:
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

@@ -99,6 +99,6 @@ jobs:
 
             The snapshot was copied and tested in a read-only job. This job only unpacks that tarball. `src/generated` stays gitignored. CI rebuilds it from this snapshot.
 
-            Add a changeset (`npm run changeset`) on this pull request if the refresh should be called out in the next npm release.
+            Describe the refresh in this pull request if it should show up in the next GitHub Release. Release notes are generated from commits. A changeset is not used.
           branch: chore/refresh-showdown-data
           delete-branch: true
