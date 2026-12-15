@@ -17,9 +17,9 @@ on:
   workflow_dispatch:
     inputs:
       ref:
-        description: Branch, tag, or commit of cRz-Shadows/pokemon-showdown
+        description: Branch, tag, or commit of cRz-Shadows/pokemon-showdown (blank = the fork's default branch)
         required: false
-        default: main
+        default: ""
         type: string
   schedule:
     - cron: "0 7 * * 1"
@@ -46,14 +46,34 @@ jobs:
 
       - name: Fetch Pokémon Showdown data
         env:
-          SHOWDOWN_REF: ${{ github.event.inputs.ref || 'main' }}
+          SHOWDOWN_URL: https://github.com/cRz-Shadows/pokemon-showdown.git
+          SHOWDOWN_REF: ${{ github.event.inputs.ref }}
         run: |
           set -euo pipefail
-          git clone --filter=blob:none --sparse https://github.com/cRz-Shadows/pokemon-showdown.git /tmp/pokemon-showdown
+          # Retry network calls: a GitHub blip should not fail the weekly refresh.
+          retry() {
+            local n=1
+            until "$@"; do
+              if [ "$n" -ge 3 ]; then echo "::error::Gave up after $n attempts: $*"; return 1; fi
+              echo "Attempt $n failed, retrying in $((n * 10))s: $*"; sleep $((n * 10)); n=$((n + 1))
+            done
+          }
+          # No ref given (the schedule, or a blank dispatch): use the fork's own
+          # default branch instead of guessing a name. It is `master`, not `main`.
+          if [ -z "$SHOWDOWN_REF" ]; then
+            SHOWDOWN_REF=$(retry git ls-remote --symref "$SHOWDOWN_URL" HEAD | awk '/^ref:/ { sub("refs/heads/", "", $2); print $2 }')
+            if [ -z "$SHOWDOWN_REF" ]; then echo "::error::Could not read the default branch of $SHOWDOWN_URL"; exit 1; fi
+          fi
+          echo "Showdown ref $SHOWDOWN_REF"
+          retry git clone --filter=blob:none --sparse "$SHOWDOWN_URL" /tmp/pokemon-showdown
           # Cone mode treats a root file like LICENSE as a directory. Check out
           # the data directory, then materialise LICENSE from the commit.
           git -C /tmp/pokemon-showdown sparse-checkout set data
-          git -C /tmp/pokemon-showdown fetch --depth 1 origin "$SHOWDOWN_REF"
+          if ! retry git -C /tmp/pokemon-showdown fetch --depth 1 origin "$SHOWDOWN_REF"; then
+            echo "::error::Could not fetch '$SHOWDOWN_REF' from $SHOWDOWN_URL. Branches there:"
+            git ls-remote --heads "$SHOWDOWN_URL" | sed 's|.*refs/heads/|  |'
+            exit 1
+          fi
           git -C /tmp/pokemon-showdown checkout FETCH_HEAD
           git -C /tmp/pokemon-showdown show FETCH_HEAD:LICENSE > /tmp/pokemon-showdown/LICENSE
           sha=$(git -C /tmp/pokemon-showdown rev-parse HEAD)

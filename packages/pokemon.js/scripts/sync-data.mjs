@@ -9,9 +9,10 @@
  * Then run `npm run data` to regenerate src/generated.
  */
 import { execFileSync } from 'node:child_process';
-import { cp, mkdir, access, readFile, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { SNAPSHOT_FILES, validateSnapshot } from './showdown-snapshot.mjs';
 
 /** https://github.com/owner/repo for this checkout, or SHOWDOWN_REPOSITORY when set. Credentials are never kept. */
 function sourceRepository(dir) {
@@ -39,16 +40,19 @@ if (!src) {
   process.exit(1);
 }
 const dest = join(dirname(fileURLToPath(import.meta.url)), '..', 'vendor', 'showdown');
-const files = [
-  'pokedex.ts', 'moves.ts', 'abilities.ts', 'items.ts', 'natures.ts', 'typechart.ts', 'learnsets.ts',
-  'formats-data.ts', 'aliases.ts', 'random-sets.json',
-  'text/pokedex.ts', 'text/moves.ts', 'text/abilities.ts', 'text/items.ts',
-];
+const files = Object.keys(SNAPSHOT_FILES);
+
+// Check everything before copying anything, so a bad checkout never leaves vendor/ half-updated.
+const problems = await validateSnapshot(src);
+if (problems.length) {
+  console.error(`Refusing to sync from ${src}: it does not look like the Showdown data this package expects.`);
+  for (const p of problems) console.error(`  - ${p}`);
+  process.exit(1);
+}
+
 await mkdir(join(dest, 'data', 'text'), { recursive: true });
 for (const f of files) {
-  const from = join(src, 'data', f);
-  await access(from);
-  await cp(from, join(dest, 'data', f));
+  await cp(join(src, 'data', f), join(dest, 'data', f));
   console.log('copied', f);
 }
 await cp(join(src, 'LICENSE'), join(dest, 'LICENSE'));
