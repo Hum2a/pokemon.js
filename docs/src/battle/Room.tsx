@@ -1,5 +1,5 @@
 import { exportTeam, parseTeam, randomTeam, type PokemonSet } from '@hum2a/pokemon.js';
-import { ArrowLeft, Check, Copy, Dices, Swords, TriangleExclamationPoint, Users } from 'lucide-react';
+import { ArrowLeft, Check, Copy, Dices, Sparkles, Swords, TriangleExclamationPoint, Users } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { copyText, loadBuilderState, type SavedTeam } from '../teambuilder/model';
 import { useEscape } from '../teambuilder/pickers';
@@ -9,6 +9,8 @@ import {
   applyChunk,
   applyOver,
   initialBattleState,
+  parseBattleFx,
+  type BattleFxEvent,
   type BattleState,
   type OverResult,
   type SideId,
@@ -16,8 +18,10 @@ import {
 import {
   clearPending,
   getBattleToken,
+  readAnimationsEnabled,
   readBattleName,
   readPending,
+  saveAnimationsEnabled,
   saveBattleName,
   savePending,
   validateTeamSets,
@@ -88,6 +92,8 @@ export function BattleRoom({ code, onClose }: { code: string; onClose: () => voi
   const [battle, setBattle] = useState<BattleState>(() => initialBattleState(null));
   const [rematchVotes, setRematchVotes] = useState<SideId[]>([]);
   const [copied, setCopied] = useState(false);
+  const [animations, setAnimations] = useState(readAnimationsEnabled);
+  const [fxQueue, setFxQueue] = useState<BattleFxEvent[]>([]);
 
   const [guestName, setGuestName] = useState(readBattleName);
   const [teamChoice, setTeamChoice] = useState(joinInit.choice);
@@ -96,6 +102,8 @@ export function BattleRoom({ code, onClose }: { code: string; onClose: () => voi
   const wsRef = useRef<WebSocket | null>(null);
   const seatRef = useRef<SideId | null>(null);
   const copyTimer = useRef<number | null>(null);
+  const animationsRef = useRef(animations);
+  const fxIdRef = useRef(0);
 
   const teams: SavedTeam[] = joinInit.teams;
   const chosenTeam = teams.find((t) => t.id === teamChoice) ?? null;
@@ -128,6 +136,7 @@ export function BattleRoom({ code, onClose }: { code: string; onClose: () => voi
         case 'joined': {
           const mySeat = asSeat(msg.seat) ?? 'p1';
           seatRef.current = mySeat;
+          setFxQueue([]);
           setSeat(mySeat);
           setStatus('connected');
           if (typeof msg.you === 'string' && msg.you) setYouName(msg.you);
@@ -159,13 +168,22 @@ export function BattleRoom({ code, onClose }: { code: string; onClose: () => voi
         case 'restart': {
           setStarted(true);
           setRematchVotes([]);
+          setFxQueue([]);
           setBattle((prev) => initialBattleState(seatRef.current ?? prev.mySide, prev.battleId + 1));
           break;
         }
         case 'chunk': {
           if (typeof msg.data === 'string') {
+            const data = msg.data as string;
+            if (animationsRef.current) {
+              const raw = parseBattleFx(data);
+              if (raw.length) {
+                const events: BattleFxEvent[] = raw.map((fx) => ({ ...fx, id: ++fxIdRef.current }));
+                setFxQueue((prev) => [...prev, ...events].slice(-32));
+              }
+            }
             setStarted(true);
-            setBattle((prev) => applyChunk(prev, msg.data as string));
+            setBattle((prev) => applyChunk(prev, data));
           }
           break;
         }
@@ -306,6 +324,14 @@ export function BattleRoom({ code, onClose }: { code: string; onClose: () => voi
     copyTimer.current = window.setTimeout(() => setCopied(false), 1600);
   };
 
+  const toggleAnimations = () => {
+    const next = !animations;
+    animationsRef.current = next;
+    setAnimations(next);
+    saveAnimationsEnabled(next);
+    if (!next) setFxQueue([]);
+  };
+
   const goLobby = () => {
     clearPending(code);
     location.hash = '#/battle';
@@ -392,16 +418,31 @@ export function BattleRoom({ code, onClose }: { code: string; onClose: () => voi
               </h1>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={copyLink}
-            className="btn shrink-0 bg-white px-2.5 py-1.5 text-sm text-ink"
-            title="Copy the room link"
-            aria-label="Copy room link"
-          >
-            {copied ? <Check size={16} /> : <Copy size={16} />}
-            <span className="hidden sm:inline">{copied ? 'Link copied' : 'Copy link'}</span>
-          </button>
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+            <button
+              type="button"
+              onClick={toggleAnimations}
+              aria-pressed={animations}
+              aria-label={animations ? 'Turn battle animations off' : 'Turn battle animations on'}
+              title={animations ? 'Battle animations: on' : 'Battle animations: off'}
+              className={`btn px-2.5 py-1.5 text-sm text-ink ${
+                animations ? 'bg-gold' : 'bg-white'
+              }`}
+            >
+              <Sparkles size={16} />
+              <span className="hidden sm:inline">{animations ? 'Animations on' : 'Animations off'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={copyLink}
+              className="btn shrink-0 bg-white px-2.5 py-1.5 text-sm text-ink"
+              title="Copy the room link"
+              aria-label="Copy room link"
+            >
+              {copied ? <Check size={16} /> : <Copy size={16} />}
+              <span className="hidden sm:inline">{copied ? 'Link copied' : 'Copy link'}</span>
+            </button>
+          </div>
         </div>
       </header>
 
@@ -592,6 +633,8 @@ export function BattleRoom({ code, onClose }: { code: string; onClose: () => voi
             seat={effectiveSeat}
             oppConnected={oppConnected}
             rematchVotes={rematchVotes}
+            animations={animations}
+            fxQueue={fxQueue}
             onChoose={(choice) => send({ type: 'choice', choice })}
             onForfeit={() => send({ type: 'forfeit' })}
             onRematch={() => send({ type: 'rematch' })}

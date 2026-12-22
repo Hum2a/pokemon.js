@@ -76,6 +76,35 @@ export function saveBattleName(name: string) {
   }
 }
 
+const ANIMATIONS_KEY = 'pokemonjs.battle.animations';
+
+/** Battle animations are on by default, unless the browser asks for reduced motion. */
+export function readAnimationsEnabled(): boolean {
+  try {
+    const saved = localStorage.getItem(ANIMATIONS_KEY);
+    if (saved === '1') return true;
+    if (saved === '0') return false;
+  } catch {
+    /* ignore */
+  }
+  try {
+    if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return false;
+    }
+  } catch {
+    /* ignore */
+  }
+  return true;
+}
+
+export function saveAnimationsEnabled(enabled: boolean) {
+  try {
+    localStorage.setItem(ANIMATIONS_KEY, enabled ? '1' : '0');
+  } catch {
+    /* ignore */
+  }
+}
+
 export function savePending(code: string, join: PendingJoin) {
   try {
     sessionStorage.setItem(pendingKey(code), JSON.stringify(join));

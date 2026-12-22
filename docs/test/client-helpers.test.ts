@@ -6,8 +6,10 @@ import {
   getBattleToken,
   makeRoomCode,
   pendingKey,
+  readAnimationsEnabled,
   readBattleName,
   readPending,
+  saveAnimationsEnabled,
   saveBattleName,
   savePending,
   validateTeamSets,
@@ -182,6 +184,41 @@ describe('room codes and pending joins', () => {
     expect(readBattleName()).toBe('12345678901234567890');
   });
 
+  it('persists the battle animations option and respects reduced motion by default', () => {
+    // No stored preference and no window.matchMedia: animations default on.
+    expect(readAnimationsEnabled()).toBe(true);
+
+    saveAnimationsEnabled(false);
+    expect(localStore.getItem('pokemonjs.battle.animations')).toBe('0');
+    expect(readAnimationsEnabled()).toBe(false);
+    saveAnimationsEnabled(true);
+    expect(localStore.getItem('pokemonjs.battle.animations')).toBe('1');
+    expect(readAnimationsEnabled()).toBe(true);
+
+    // Without a stored choice, prefers-reduced-motion defaults the option off.
+    localStore.removeItem('pokemonjs.battle.animations');
+    vi.stubGlobal('window', {
+      matchMedia: (query: string) => ({ matches: query === '(prefers-reduced-motion: reduce)' }),
+    });
+    expect(readAnimationsEnabled()).toBe(false);
+    // An explicit saved choice always wins over the OS preference.
+    saveAnimationsEnabled(true);
+    expect(readAnimationsEnabled()).toBe(true);
+    saveAnimationsEnabled(false);
+    expect(readAnimationsEnabled()).toBe(false);
+
+    // matchMedia that throws or reports no preference falls back to on.
+    localStore.removeItem('pokemonjs.battle.animations');
+    vi.stubGlobal('window', {
+      matchMedia: () => {
+        throw new Error('unsupported');
+      },
+    });
+    expect(readAnimationsEnabled()).toBe(true);
+    vi.stubGlobal('window', { matchMedia: () => ({ matches: false }) });
+    expect(readAnimationsEnabled()).toBe(true);
+  });
+
   it('survives storage throwing (private mode / disabled storage)', () => {
     const throwing = {
       getItem() {
@@ -204,6 +241,8 @@ describe('room codes and pending joins', () => {
     expect(() => savePending('ABC', { token: 'valid-token-123', name: 'Ash', team: 'x' })).not.toThrow();
     expect(() => clearPending('ABC')).not.toThrow();
     expect(() => saveBattleName('Ash')).not.toThrow();
+    expect(() => saveAnimationsEnabled(false)).not.toThrow();
+    expect(typeof readAnimationsEnabled()).toBe('boolean');
     expect(getBattleToken()).toMatch(/^[A-Za-z0-9_-]{8,80}$/);
   });
 });
