@@ -134,6 +134,119 @@ export function buildSwitchChoice(monIndex: number): string {
   return `switch ${monIndex + 1}`;
 }
 
+export type BattleFxKind = 'move' | 'hit' | 'heal' | 'status' | 'boost' | 'tera' | 'faint' | 'effect';
+
+export interface BattleFx {
+  kind: BattleFxKind;
+  /** The acting side for moves, or the affected side for hits/heals/status/boost/Tera/faint. */
+  side?: SideId;
+  targetSide?: SideId;
+  move?: string;
+  moveType?: string;
+  category?: string;
+  text?: string;
+  tone?: 'good' | 'bad' | 'info' | 'tera';
+}
+
+export interface BattleFxEvent extends BattleFx {
+  id: number;
+}
+
+/**
+ * Purely cosmetic animation cues extracted from a live protocol chunk, in the
+ * same order as the engine emitted them. Never affects game state.
+ */
+export function parseBattleFx(chunk: string): BattleFx[] {
+  const out: BattleFx[] = [];
+  for (const raw of chunk.split('\n')) {
+    const line = raw.replace(/\r$/, '');
+    if (!line.startsWith('|')) continue;
+    const p = line.split('|');
+    const cmd = p[1];
+    switch (cmd) {
+      case 'move': {
+        const side = identSide(p[2] ?? '');
+        const moveName = p[3] ?? '';
+        const data = getMove(moveName);
+        const target = p[4] ?? '';
+        const targetSide = /^p[12]/.test(target) ? identSide(target) : side;
+        out.push({
+          kind: 'move',
+          side,
+          targetSide,
+          move: data?.name ?? moveName,
+          moveType: data?.type,
+          category: data?.category,
+        });
+        break;
+      }
+      case '-damage':
+        if (p[2]) out.push({ kind: 'hit', side: identSide(p[2]) });
+        break;
+      case '-heal':
+        if (p[2]) out.push({ kind: 'heal', side: identSide(p[2]) });
+        break;
+      case '-status': {
+        const code = p[3] ?? '';
+        if (p[2]) out.push({ kind: 'status', side: identSide(p[2]), text: code.toUpperCase(), tone: 'bad' });
+        break;
+      }
+      case '-boost':
+      case '-unboost': {
+        const stat = p[3] ?? '';
+        const amount = Math.abs(Number(p[4]) || 1);
+        const label = STAT_NAMES[stat] ?? stat;
+        const up = cmd === '-boost';
+        if (p[2]) {
+          out.push({
+            kind: 'boost',
+            side: identSide(p[2]),
+            text: `${label} ${up ? '▲' : '▼'}${amount > 1 ? `×${amount}` : ''}`,
+            tone: up ? 'good' : 'bad',
+          });
+        }
+        break;
+      }
+      case '-terastallize':
+        if (p[2]) out.push({ kind: 'tera', side: identSide(p[2]), text: p[3] ?? '', tone: 'tera' });
+        break;
+      case 'faint':
+      case '-faint':
+        if (p[2]) out.push({ kind: 'faint', side: identSide(p[2]) });
+        break;
+      case '-supereffective':
+        out.push({ kind: 'effect', text: 'SUPER EFFECTIVE!', tone: 'good' });
+        break;
+      case '-crit':
+        out.push({ kind: 'effect', text: 'CRITICAL HIT!', tone: 'good' });
+        break;
+      case '-resisted':
+        out.push({ kind: 'effect', text: 'NOT VERY EFFECTIVE…', tone: 'info' });
+        break;
+      case '-immune':
+        out.push({ kind: 'effect', text: 'NO EFFECT', tone: 'info' });
+        break;
+      case '-miss':
+        out.push({ kind: 'effect', text: 'MISSED!', tone: 'info' });
+        break;
+      case '-fail':
+        out.push({ kind: 'effect', text: 'BUT IT FAILED!', tone: 'bad' });
+        break;
+      case '-ohko':
+        out.push({ kind: 'effect', text: 'ONE-HIT KO!', tone: 'good' });
+        break;
+      case '-hitcount': {
+        const count = Number(p[3]) || 1;
+        if (count > 1) out.push({ kind: 'effect', text: `HIT ${count} TIMES!`, tone: 'info' });
+        break;
+      }
+      default:
+        break;
+    }
+  }
+  return out;
+}
+
 export function resetForRematch(prev: BattleState): BattleState {
   return initialBattleState(prev.mySide, prev.battleId + 1);
 }

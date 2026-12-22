@@ -10,6 +10,7 @@ import {
   initialBattleState,
   notice,
   opponentOf,
+  parseBattleFx,
   resetBattleState,
   resetForRematch,
   type BattleRequest,
@@ -792,6 +793,123 @@ describe('win, tie, over results and outcomes', () => {
     applyOver(base, { winnerSeat: 'p2', reason: 'forfeit', forfeitedBy: 'p1' });
     addNotice(base, 'info', 'hello');
     expect(JSON.stringify(base)).toBe(snapshot);
+  });
+});
+
+describe('battle animation cues (parseBattleFx)', () => {
+  it('turns a move line into an attacker/target cue with move type and category', () => {
+    expect(parseBattleFx('|move|p1a: Pikachu|Thunderbolt|p2a: Charizard')).toEqual([
+      {
+        kind: 'move',
+        side: 'p1',
+        targetSide: 'p2',
+        move: 'Thunderbolt',
+        moveType: 'Electric',
+        category: 'Special',
+      },
+    ]);
+  });
+
+  it('handles self-targeting moves, unknown move names, and missing targets', () => {
+    expect(parseBattleFx(chunk('|move|p2a: Lugia|Calm Mind|p2a: Lugia', '|move|p1a: X|Zzzzzz|'))).toEqual([
+      { kind: 'move', side: 'p2', targetSide: 'p2', move: 'Calm Mind', moveType: 'Psychic', category: 'Status' },
+      { kind: 'move', side: 'p1', targetSide: 'p1', move: 'Zzzzzz', moveType: undefined, category: undefined },
+    ]);
+  });
+
+  it('keeps the exact order of move, effect, hit, status, boost, heal, Tera and faint cues', () => {
+    const fx = parseBattleFx(
+      chunk(
+        '|move|p1a: Pikachu|Thunderbolt|p2a: Charizard',
+        '|-resisted|p2a: Charizard',
+        '|-damage|p2a: Charizard|150/298 par',
+        '|-status|p2a: Charizard|par',
+        '|-boost|p1a: Pikachu|spa|2',
+        '|-unboost|p2a: Charizard|def|1',
+        '|-heal|p1a: Pikachu|100/212|[from] item: Leftovers',
+        '|-terastallize|p1a: Pikachu|Electric',
+        '|-faint|p2a: Charizard',
+      ),
+    );
+    expect(fx).toEqual([
+      {
+        kind: 'move',
+        side: 'p1',
+        targetSide: 'p2',
+        move: 'Thunderbolt',
+        moveType: 'Electric',
+        category: 'Special',
+      },
+      { kind: 'effect', text: 'NOT VERY EFFECTIVE…', tone: 'info' },
+      { kind: 'hit', side: 'p2' },
+      { kind: 'status', side: 'p2', text: 'PAR', tone: 'bad' },
+      { kind: 'boost', side: 'p1', text: 'Sp. Atk ▲×2', tone: 'good' },
+      { kind: 'boost', side: 'p2', text: 'Defense ▼', tone: 'bad' },
+      { kind: 'heal', side: 'p1' },
+      { kind: 'tera', side: 'p1', text: 'Electric', tone: 'tera' },
+      { kind: 'faint', side: 'p2' },
+    ]);
+  });
+
+  it('maps every effect banner text and tone', () => {
+    const fx = parseBattleFx(
+      chunk(
+        '|-supereffective|p2a: X',
+        '|-crit|p2a: X',
+        '|-resisted|p2a: X',
+        '|-immune|p2a: X',
+        '|-miss|p1a: X',
+        '|-fail|p1a: X',
+        '|-ohko',
+        '|-hitcount|p2a: X|1',
+        '|-hitcount|p2a: X|4',
+      ),
+    );
+    expect(fx).toEqual([
+      { kind: 'effect', text: 'SUPER EFFECTIVE!', tone: 'good' },
+      { kind: 'effect', text: 'CRITICAL HIT!', tone: 'good' },
+      { kind: 'effect', text: 'NOT VERY EFFECTIVE…', tone: 'info' },
+      { kind: 'effect', text: 'NO EFFECT', tone: 'info' },
+      { kind: 'effect', text: 'MISSED!', tone: 'info' },
+      { kind: 'effect', text: 'BUT IT FAILED!', tone: 'bad' },
+      { kind: 'effect', text: 'ONE-HIT KO!', tone: 'good' },
+      { kind: 'effect', text: 'HIT 4 TIMES!', tone: 'info' },
+    ]);
+  });
+
+  it('emits faint cues for both |faint| and |-faint| and ignores non-visual lines', () => {
+    const fx = parseBattleFx(
+      chunk(
+        '|t:|123',
+        '|player|p1|Ash|',
+        '|request|{"wait":true}',
+        '|-anim|p1a: X|Substitute|p1a: X|',
+        '|-activate|p1a: X|ability: Static',
+        '|-boost|p1a: X|atk|1',
+        '|-damage|p2a: X|50/100',
+        '|-heal|p2a: X|80/100',
+        'faint|p1a: X',
+        '|faint|p1a: X',
+        '|-faint|p2a: Y',
+        '|-damage|',
+        '|-boost||atk|1',
+      ),
+    );
+    expect(fx).toEqual([
+      { kind: 'boost', side: 'p1', text: 'Attack ▲', tone: 'good' },
+      { kind: 'hit', side: 'p2' },
+      { kind: 'heal', side: 'p2' },
+      { kind: 'faint', side: 'p1' },
+      { kind: 'faint', side: 'p2' },
+    ]);
+  });
+
+  it('handles malformed and empty chunks without throwing', () => {
+    expect(parseBattleFx('')).toEqual([]);
+    expect(parseBattleFx('not protocol at all')).toEqual([]);
+    expect(parseBattleFx('|move|')).toEqual([
+      { kind: 'move', side: 'p1', targetSide: 'p1', move: '', moveType: undefined, category: undefined },
+    ]);
   });
 });
 
