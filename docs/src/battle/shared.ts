@@ -1,0 +1,135 @@
+import {
+  exportTeam,
+  getAbility,
+  getItem,
+  getMove,
+  getNature,
+  getPokemon,
+  randomTeam,
+  type PokemonSet,
+} from '@hum2a/pokemon.js';
+
+export interface PendingJoin {
+  token: string;
+  name: string;
+  team: string;
+}
+
+const ROOM_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const TOKEN_RE = /^[A-Za-z0-9_-]{8,80}$/;
+
+export const pendingKey = (code: string) => `pokemonjs.battle.pending.${code}`;
+
+export function makeRoomCode(): string {
+  const bytes = new Uint8Array(6);
+  try {
+    crypto.getRandomValues(bytes);
+  } catch {
+    for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+  }
+  let out = '';
+  for (const b of bytes) out += ROOM_ALPHABET[b % ROOM_ALPHABET.length];
+  return out;
+}
+
+export function getBattleToken(): string {
+  try {
+    const existing = sessionStorage.getItem('pokemonjs.battle.token');
+    if (existing && TOKEN_RE.test(existing)) return existing;
+  } catch {
+    /* ignore */
+  }
+  let token = '';
+  try {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+      token = crypto.randomUUID();
+    }
+  } catch {
+    /* ignore */
+  }
+  if (!TOKEN_RE.test(token)) {
+    token = `b-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+  }
+  try {
+    sessionStorage.setItem('pokemonjs.battle.token', token);
+  } catch {
+    /* ignore */
+  }
+  return token;
+}
+
+export function readBattleName(): string {
+  try {
+    const saved = localStorage.getItem('pokemonjs.battle.name');
+    if (saved && saved.trim()) return saved.trim().slice(0, 20);
+  } catch {
+    /* ignore */
+  }
+  return 'Trainer';
+}
+
+export function saveBattleName(name: string) {
+  try {
+    localStorage.setItem('pokemonjs.battle.name', name.trim().slice(0, 20));
+  } catch {
+    /* ignore */
+  }
+}
+
+export function savePending(code: string, join: PendingJoin) {
+  try {
+    sessionStorage.setItem(pendingKey(code), JSON.stringify(join));
+  } catch {
+    /* ignore */
+  }
+}
+
+export function readPending(code: string): PendingJoin | null {
+  try {
+    const raw = JSON.parse(sessionStorage.getItem(pendingKey(code)) ?? 'null') as Partial<PendingJoin> | null;
+    if (!raw || typeof raw.token !== 'string' || !TOKEN_RE.test(raw.token)) return null;
+    if (typeof raw.team !== 'string' || !raw.team.trim()) return null;
+    const name = typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim().slice(0, 20) : 'Trainer';
+    return { token: raw.token, name, team: raw.team };
+  } catch {
+    return null;
+  }
+}
+
+export function clearPending(code: string) {
+  try {
+    sessionStorage.removeItem(pendingKey(code));
+  } catch {
+    /* ignore */
+  }
+}
+
+/** Same restrictions the room Worker enforces, checked before matchmaking. */
+export function validateTeamSets(sets: readonly PokemonSet[]): string | null {
+  if (!sets.length) return 'Add at least one Pokémon to this team.';
+  if (sets.length > 6) return 'A team can have at most six Pokémon.';
+  for (const set of sets) {
+    const p = getPokemon(set.species);
+    if (!p) return `Unknown Pokémon “${set.species}”.`;
+    if (!set.moves?.length) return `${p.name} has no moves.`;
+    if (set.moves.length > 4) return `${p.name} has more than four moves.`;
+    for (const m of set.moves) {
+      if (!getMove(m)) return `Unknown move “${m}” on ${p.name}.`;
+    }
+    if (set.item && !getItem(set.item)) return `Unknown item “${set.item}” on ${p.name}.`;
+    if (set.ability && !getAbility(set.ability)) return `Unknown ability “${set.ability}” on ${p.name}.`;
+    if (set.nature && !getNature(set.nature)) return `Unknown nature “${set.nature}” on ${p.name}.`;
+  }
+  return null;
+}
+
+export function randomTeamPaste(): string {
+  return exportTeam(randomTeam());
+}
+
+export function cleanRoomCode(value: string): string {
+  return value
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '')
+    .slice(0, 8);
+}
