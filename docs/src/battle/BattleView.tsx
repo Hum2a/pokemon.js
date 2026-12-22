@@ -4,6 +4,9 @@ import { useEffect, useRef, useState } from 'react';
 import { Sprite, TypeBadge } from '../components/ui';
 import {
   battleOutcome,
+  buildMoveChoice,
+  buildSwitchChoice,
+  buildTeamChoice,
   type BattleMon,
   type BattleState,
   type LogKind,
@@ -322,8 +325,7 @@ export function BattleView({
   const switchOpen = !!request && !request.forceSwitch?.[0] && switchNonce === state.requestNonce;
 
   const chooseLead = (leadIndex: number) => {
-    const order = [leadIndex, ...myMons.map((_, i) => i).filter((i) => i !== leadIndex)];
-    choose(`team ${order.map((i) => i + 1).join('')}`);
+    choose(buildTeamChoice(leadIndex, myMons.length));
   };
 
   let controls: React.ReactNode;
@@ -443,7 +445,7 @@ export function BattleView({
                 key={`${mon.key}-${i}`}
                 type="button"
                 disabled={!canSwitch}
-                onClick={() => choose(`switch ${i + 1}`)}
+                onClick={() => choose(buildSwitchChoice(i))}
                 className={`flex items-center gap-2 rounded-xl border-[3px] border-ink px-2 py-2 text-left transition ${
                   canSwitch
                     ? 'cursor-pointer bg-white hover:-translate-y-0.5 hover:bg-gold/45 hover:shadow-pop'
@@ -502,7 +504,7 @@ export function BattleView({
                 pp={mv.pp}
                 maxpp={mv.maxpp}
                 disabled={awaiting || !!mv.disabled}
-                onClick={() => choose(`move ${i + 1}${teraOn ? ' terastallize' : ''}`)}
+                onClick={() => choose(buildMoveChoice(i, teraOn))}
               />
             );
           })}
@@ -550,7 +552,7 @@ export function BattleView({
                   key={`${mon.key}-${i}`}
                   type="button"
                   disabled={!canSwitch}
-                  onClick={() => choose(`switch ${i + 1}`)}
+                  onClick={() => choose(buildSwitchChoice(i))}
                   className={`flex items-center gap-2 rounded-xl border-[3px] border-ink px-2 py-1.5 text-left transition ${
                     canSwitch
                       ? 'cursor-pointer bg-white hover:-translate-y-0.5 hover:bg-gold/45 hover:shadow-pop'

@@ -216,6 +216,7 @@ npm test
 npm run lint && npm run typecheck
 npm run build
 npm run size
+npm run test:docs   # battle Worker + protocol tests (Node 22+)
 npm run docs:dev    # http://localhost:5173
 ```
 

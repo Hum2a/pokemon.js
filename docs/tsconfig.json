@@ -10,11 +10,11 @@
     "noEmit": true,
     "isolatedModules": true,
     "allowImportingTsExtensions": false,
-    "types": ["vite/client"],
+    "types": ["vite/client", "node"],
     "paths": {
       "@hum2a/pokemon.js": ["../packages/pokemon.js/src/index.ts"],
       "@hum2a/pokemon.js/*": ["../packages/pokemon.js/src/*.ts"]
     }
   },
-  "include": ["src", "vite.config.ts"]
+  "include": ["src", "test", "vite.config.ts", "vitest.config.ts"]
 }

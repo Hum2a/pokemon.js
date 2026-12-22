@@ -46,5 +46,6 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: npm run docs:build
+      - run: npm run test -w @pokemonjs/docs
       - run: npm run size
       - run: npm pack --dry-run -w @hum2a/pokemon.js

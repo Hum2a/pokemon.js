@@ -1,0 +1,209 @@
+import { parseTeam, type PokemonSet } from '@hum2a/pokemon.js';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  cleanRoomCode,
+  clearPending,
+  getBattleToken,
+  makeRoomCode,
+  pendingKey,
+  readBattleName,
+  readPending,
+  saveBattleName,
+  savePending,
+  validateTeamSets,
+} from '../src/battle/shared';
+import {
+  TEAM_ABOMASNOW,
+  TEAM_FISH,
+  TEAM_JOLTEON,
+  TEAM_MEWTWO,
+  TEAM_STURDY,
+  TEAM_TWO_A,
+  TEAM_TWO_B,
+} from './battle-harness';
+
+class MemoryStorage {
+  private data = new Map<string, string>();
+  getItem(key: string): string | null {
+    return this.data.has(key) ? this.data.get(key)! : null;
+  }
+  setItem(key: string, value: string) {
+    this.data.set(key, String(value));
+  }
+  removeItem(key: string) {
+    this.data.delete(key);
+  }
+  clear() {
+    this.data.clear();
+  }
+  key(index: number): string | null {
+    return [...this.data.keys()][index] ?? null;
+  }
+  get length() {
+    return this.data.size;
+  }
+}
+
+let sessionStore: MemoryStorage;
+let localStore: MemoryStorage;
+
+beforeEach(() => {
+  sessionStore = new MemoryStorage();
+  localStore = new MemoryStorage();
+  vi.stubGlobal('sessionStorage', sessionStore);
+  vi.stubGlobal('localStorage', localStore);
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+function oneSet(overrides: Partial<PokemonSet> = {}): PokemonSet {
+  return {
+    species: 'Pikachu',
+    item: 'Light Ball',
+    ability: 'Static',
+    nature: 'Timid',
+    moves: ['Thunderbolt', 'Volt Switch', 'Surf', 'Grass Knot'],
+    ...overrides,
+  };
+}
+
+describe('validateTeamSets (mirrors the room Worker rules)', () => {
+  it('accepts every full fixture team', () => {
+    for (const paste of [TEAM_STURDY, TEAM_FISH, TEAM_MEWTWO, TEAM_ABOMASNOW, TEAM_JOLTEON, TEAM_TWO_A, TEAM_TWO_B]) {
+      expect(validateTeamSets(parseTeam(paste))).toBeNull();
+    }
+    expect(validateTeamSets(parseTeam(TEAM_STURDY))).toBeNull();
+  });
+
+  it('accepts a minimal set with only species and moves', () => {
+    expect(validateTeamSets([{ species: 'Pikachu', moves: ['Thunderbolt'] }])).toBeNull();
+  });
+
+  it('rejects empty teams and teams over six Pokémon', () => {
+    expect(validateTeamSets([])).toBe('Add at least one Pokémon to this team.');
+    const seven = Array.from({ length: 7 }, () => oneSet());
+    expect(validateTeamSets(seven)).toBe('A team can have at most six Pokémon.');
+  });
+
+  it('rejects unknown species, missing moves, and more than four moves', () => {
+    expect(validateTeamSets([oneSet({ species: 'Zzzzzz' })])).toBe('Unknown Pokémon “Zzzzzz”.');
+    expect(validateTeamSets([oneSet({ moves: [] })])).toBe('Pikachu has no moves.');
+    expect(
+      validateTeamSets([oneSet({ moves: ['Thunderbolt', 'Volt Switch', 'Surf', 'Grass Knot', 'Quick Attack'] })]),
+    ).toBe('Pikachu has more than four moves.');
+  });
+
+  it('rejects unknown moves, items, abilities, and natures', () => {
+    expect(validateTeamSets([oneSet({ moves: ['Zzzzzz'] })])).toBe('Unknown move “Zzzzzz” on Pikachu.');
+    expect(validateTeamSets([oneSet({ item: 'Zzzzzz' })])).toBe('Unknown item “Zzzzzz” on Pikachu.');
+    expect(validateTeamSets([oneSet({ ability: 'Zzzzzz' })])).toBe('Unknown ability “Zzzzzz” on Pikachu.');
+    expect(validateTeamSets([oneSet({ nature: 'Zzzzzz' })])).toBe('Unknown nature “Zzzzzz” on Pikachu.');
+  });
+
+  it('ignores empty optional item/ability/nature fields', () => {
+    expect(validateTeamSets([oneSet({ item: '', ability: '', nature: '' })])).toBeNull();
+  });
+});
+
+describe('room codes and pending joins', () => {
+  it('cleans user-entered room codes to uppercase alphanumerics, max 8 chars', () => {
+    expect(cleanRoomCode('ab-cd efgh12345')).toBe('ABCDEFGH');
+    expect(cleanRoomCode('  xy z! ')).toBe('XYZ');
+    expect(cleanRoomCode('')).toBe('');
+    expect(cleanRoomCode('k7pqf3')).toBe('K7PQF3');
+  });
+
+  it('generates readable six-character room codes with no ambiguous characters', () => {
+    const codes = new Set<string>();
+    for (let i = 0; i < 300; i++) {
+      const code = makeRoomCode();
+      expect(code).toMatch(/^[A-HJ-NP-Z2-9]{6}$/);
+      expect(code).not.toMatch(/[IO01]/);
+      codes.add(code);
+    }
+    expect(codes.size).toBeGreaterThanOrEqual(295);
+  });
+
+  it('saves, reads and clears pending joins in sessionStorage', () => {
+    const join = { token: 'test-token-123', name: '  Ash  ', team: 'Pikachu\n- Thunderbolt' };
+    savePending('ABC123', join);
+    expect(sessionStore.getItem(pendingKey('ABC123'))).toBeTruthy();
+    expect(readPending('ABC123')).toEqual({ token: 'test-token-123', name: 'Ash', team: 'Pikachu\n- Thunderbolt' });
+    expect(readPending('OTHER')).toBeNull();
+    clearPending('ABC123');
+    expect(readPending('ABC123')).toBeNull();
+  });
+
+  it('truncates names and defaults an empty name to Trainer', () => {
+    savePending('A', { token: 'valid-token-123', name: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', team: 'x' });
+    expect(readPending('A')?.name).toBe('ABCDEFGHIJKLMNOPQRST');
+    savePending('B', { token: 'valid-token-123', name: '   ', team: 'x' });
+    expect(readPending('B')?.name).toBe('Trainer');
+  });
+
+  it('rejects corrupted, invalid or incomplete pending joins', () => {
+    sessionStore.setItem(pendingKey('BAD1'), '{oops');
+    expect(readPending('BAD1')).toBeNull();
+    sessionStore.setItem(pendingKey('BAD2'), JSON.stringify({ token: 'short', name: 'Ash', team: 'x' }));
+    expect(readPending('BAD2')).toBeNull();
+    sessionStore.setItem(pendingKey('BAD3'), JSON.stringify({ token: 'valid-token-123', name: 'Ash', team: '   ' }));
+    expect(readPending('BAD3')).toBeNull();
+    sessionStore.setItem(pendingKey('BAD4'), JSON.stringify({ token: 'valid-token-123', name: 'Ash' }));
+    expect(readPending('BAD4')).toBeNull();
+    sessionStore.setItem(pendingKey('BAD5'), 'null');
+    expect(readPending('BAD5')).toBeNull();
+  });
+
+  it('creates a stable per-tab battle token and replaces invalid ones', () => {
+    const first = getBattleToken();
+    expect(first).toMatch(/^[A-Za-z0-9_-]{8,80}$/);
+    expect(getBattleToken()).toBe(first);
+    expect(sessionStore.getItem('pokemonjs.battle.token')).toBe(first);
+
+    sessionStore.setItem('pokemonjs.battle.token', 'not valid!!');
+    const second = getBattleToken();
+    expect(second).toMatch(/^[A-Za-z0-9_-]{8,80}$/);
+    expect(second).not.toBe('not valid!!');
+    expect(sessionStore.getItem('pokemonjs.battle.token')).toBe(second);
+  });
+
+  it('stores the trainer name in localStorage with safe defaults', () => {
+    expect(readBattleName()).toBe('Trainer');
+    saveBattleName('  Ash  ');
+    expect(localStore.getItem('pokemonjs.battle.name')).toBe('Ash');
+    expect(readBattleName()).toBe('Ash');
+    saveBattleName('   ');
+    expect(readBattleName()).toBe('Trainer');
+    saveBattleName('12345678901234567890EXTRA');
+    expect(localStore.getItem('pokemonjs.battle.name')).toBe('12345678901234567890');
+    expect(readBattleName()).toBe('12345678901234567890');
+  });
+
+  it('survives storage throwing (private mode / disabled storage)', () => {
+    const throwing = {
+      getItem() {
+        throw new Error('denied');
+      },
+      setItem() {
+        throw new Error('denied');
+      },
+      removeItem() {
+        throw new Error('denied');
+      },
+      clear() {
+        throw new Error('denied');
+      },
+    };
+    vi.stubGlobal('localStorage', throwing);
+    vi.stubGlobal('sessionStorage', throwing);
+    expect(readBattleName()).toBe('Trainer');
+    expect(readPending('ABC')).toBeNull();
+    expect(() => savePending('ABC', { token: 'valid-token-123', name: 'Ash', team: 'x' })).not.toThrow();
+    expect(() => clearPending('ABC')).not.toThrow();
+    expect(() => saveBattleName('Ash')).not.toThrow();
+    expect(getBattleToken()).toMatch(/^[A-Za-z0-9_-]{8,80}$/);
+  });
+});
