@@ -13,7 +13,7 @@
 
 **Import any Pokémon and get everything.** Stats, types, matchups, abilities, learnsets, evolutions, formes, sprites, cries, a stat and damage calculator, Showdown team import and export, random teams, and full simulated battles. Typed, tree-shakeable, ESM and CommonJS.
 
-Built on the data and engines behind [Pokémon Showdown](https://pokemonshowdown.com). The docs, Pokédex, teambuilder, and playground are at **[pokemonjs.humza.website](https://pokemonjs.humza.website)**.
+Built on the data and engines behind [Pokémon Showdown](https://pokemonshowdown.com). The docs, Pokédex, teambuilder, playground, and live online battles are at **[pokemonjs.humza.website](https://pokemonjs.humza.website)**.
 
 The bundle-size badge is the tree-shaken `import { pikachu }` path (about 6 KB minified, under 2 KB gzip). CI fails the build if that import grows past 8 KB minified or 3 KB gzip. [bundlephobia](https://bundlephobia.com/package/@hum2a/pokemon.js) measures the whole tarball, which is a different number, and it stays empty until the first npm publish.
 
@@ -25,6 +25,7 @@ The bundle-size badge is the tree-shaken `import { pikachu }` path (about 6 KB m
 - Showdown / PokePaste team import and export, legality checks, and random teams
 - Damage rolls from [@smogon/calc](https://github.com/smogon/damage-calc), on `@hum2a/pokemon.js/calc`
 - Real battles on [@pkmn/sim](https://github.com/pkmn/ps), on `@hum2a/pokemon.js/battle`
+- Live online battles on the docs site: random matchmaking, private rooms, team preview, Tera, rematches, and reconnects
 - Sprites and cries as Pokémon Showdown CDN URLs, not bundled files
 
 ## Install
@@ -59,7 +60,7 @@ calcStats('garchomp', { level: 50, nature: 'Jolly', evs: { atk: 252, spe: 252 } 
 
 ## API overview
 
-The live reference, with a Pokédex, a teambuilder and a playground, is [pokemonjs.humza.website](https://pokemonjs.humza.website). The same tour ships in the [package README](./packages/pokemon.js/README.md) on npm.
+The live reference, with a Pokédex, a teambuilder, a playground and live online battles, is [pokemonjs.humza.website](https://pokemonjs.humza.website). The same tour ships in the [package README](./packages/pokemon.js/README.md) on npm.
 
 ### What's in a Pokémon
 

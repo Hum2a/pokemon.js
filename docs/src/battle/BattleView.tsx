@@ -1,0 +1,700 @@
+import { getMove, getPokemon } from '@hum2a/pokemon.js';
+import { RefreshCw, Sparkles, Swords, TriangleExclamationPoint, Trophy, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Sprite, TypeBadge } from '../components/ui';
+import {
+  battleOutcome,
+  type BattleMon,
+  type BattleState,
+  type LogKind,
+  type SideId,
+} from './protocol';
+
+export interface BattleViewProps {
+  state: BattleState;
+  seat: SideId;
+  oppConnected: boolean;
+  rematchVotes: SideId[];
+  onChoose: (choice: string) => void;
+  onForfeit: () => void;
+  onRematch: () => void;
+  onLobby: () => void;
+}
+
+function hpColor(pct: number): string {
+  if (pct > 50) return '#4ade80';
+  if (pct > 20) return '#ffcb05';
+  return '#ff6b6b';
+}
+
+const STATUS_STYLE: Record<string, { label: string; bg: string }> = {
+  brn: { label: 'BRN', bg: '#ff8a5c' },
+  par: { label: 'PAR', bg: '#ffcb05' },
+  psn: { label: 'PSN', bg: '#c084fc' },
+  tox: { label: 'TOX', bg: '#a855f7' },
+  slp: { label: 'SLP', bg: '#cbd5e1' },
+  frz: { label: 'FRZ', bg: '#7dd3fc' },
+};
+
+function spriteFor(mon: BattleMon | undefined, side: SideId, mySide: SideId) {
+  if (!mon) return null;
+  const p = getPokemon(mon.species);
+  if (!p) return null;
+  const mine = side === mySide;
+  const shiny = mon.shiny;
+  const src = mine
+    ? shiny
+      ? p.sprites.animatedBackShiny
+      : p.sprites.animatedBack
+    : shiny
+      ? p.sprites.animatedShiny
+      : p.sprites.animated;
+  const fallback = mine
+    ? shiny
+      ? p.sprites.backShiny
+      : p.sprites.back
+    : shiny
+      ? p.sprites.shiny
+      : p.sprites.front;
+  return { src, fallback, p };
+}
+
+function MonSprite({ mon, side, mySide }: { mon: BattleMon | undefined; side: SideId; mySide: SideId }) {
+  const sprite = spriteFor(mon, side, mySide);
+  return (
+    <div className="relative grid size-24 shrink-0 place-items-center rounded-full border-[3px] border-ink bg-white/70 shadow-pop sm:size-32">
+      {sprite ? (
+        <Sprite
+          key={`${sprite.src}-${mon?.fainted}`}
+          src={sprite.src}
+          fallback={sprite.fallback}
+          alt={mon?.species ?? ''}
+          className={`pointer-events-none max-h-20 max-w-[92%] scale-110 object-contain sm:max-h-28 ${
+            mon?.fainted ? 'opacity-25 grayscale' : ''
+          }`}
+        />
+      ) : (
+        <span className="font-pixel text-[10px] text-ink/35">{mon ? '?' : 'VS'}</span>
+      )}
+    </div>
+  );
+}
+
+function ActiveInfo({
+  mon,
+  side,
+  mySide,
+  placeholder,
+}: {
+  mon: BattleMon | undefined;
+  side: SideId;
+  mySide: SideId;
+  placeholder: string;
+}) {
+  if (!mon) {
+    return (
+      <div className="min-w-0 rounded-2xl border-[3px] border-dashed border-ink/30 bg-white/45 px-3 py-3 text-sm font-bold text-ink/45">
+        {placeholder}
+      </div>
+    );
+  }
+  const mine = side === mySide;
+  const p = getPokemon(mon.species);
+  const pct = mon.maxhp > 0 ? Math.max(0, Math.min(100, (mon.hp / mon.maxhp) * 100)) : 0;
+  const status = mon.status ? STATUS_STYLE[mon.status] : null;
+  return (
+    <div className={`min-w-0 rounded-2xl border-[3px] border-ink bg-white/95 p-2.5 shadow-pop ${mine ? 'sm:p-3' : ''}`}>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <span className="min-w-0 truncate text-base leading-tight font-black sm:text-lg">{mon.name}</span>
+        {mon.name !== mon.species && (
+          <span className="truncate text-[11px] font-semibold text-ink/45">{mon.species}</span>
+        )}
+        <span className="ml-auto shrink-0 font-mono text-[11px] font-bold text-ink/50">
+          Lv {mon.level}
+          {mon.gender === 'M' && <span className="ml-1 text-[#2563eb]">♂</span>}
+          {mon.gender === 'F' && <span className="ml-1 text-dex">♀</span>}
+        </span>
+      </div>
+      <div className="mt-1 flex flex-wrap items-center gap-1">
+        {mon.terastallized ? (
+          <span className="inline-flex items-center gap-1">
+            <span className="font-pixel text-[7px] text-ink/45">TERA</span>
+            <TypeBadge type={mon.terastallized} size="xs" />
+          </span>
+        ) : (
+          p?.types.map((t) => <TypeBadge key={t} type={t} size="xs" />)
+        )}
+        {status && (
+          <span
+            className="rounded-md border-2 border-ink px-1.5 py-0.5 text-[9px] font-black tracking-wide text-ink"
+            style={{ background: status.bg }}
+          >
+            {status.label}
+          </span>
+        )}
+        {mon.fainted && (
+          <span className="rounded-md border-2 border-ink bg-ink px-1.5 py-0.5 text-[9px] font-black text-white">
+            FAINTED
+          </span>
+        )}
+      </div>
+      <div className="mt-2 flex items-center gap-2">
+        <div className="h-3.5 min-w-0 flex-1 overflow-hidden rounded-full border-2 border-ink bg-ink/10">
+          <div
+            className="h-full rounded-full transition-all duration-500"
+            style={{ width: `${mon.fainted ? 0 : pct}%`, background: hpColor(pct) }}
+          />
+        </div>
+        <span className="w-20 shrink-0 text-right font-mono text-[11px] font-bold text-ink/60">
+          {mon.fainted ? 'Fainted' : mon.hpKnown && mon.maxhp > 0 ? `${Math.round(mon.hp)}/${mon.maxhp}` : 'HP —'}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function BenchRow({ label, mons }: { label: string; mons: BattleMon[] }) {
+  return (
+    <div className="flex items-center gap-2">
+      <span className="hidden w-16 shrink-0 text-[10px] font-bold tracking-wide text-ink/45 uppercase sm:block">
+        {label}
+      </span>
+      <div className="grid min-w-0 flex-1 grid-cols-6 gap-1.5">
+        {Array.from({ length: 6 }, (_, i) => {
+          const mon = mons[i];
+          if (!mon) {
+            return <div key={i} className="h-[42px] rounded-lg border-2 border-dashed border-ink/15" />;
+          }
+          const p = getPokemon(mon.species);
+          const pct = mon.hpKnown && mon.maxhp > 0 ? Math.max(0, Math.min(100, (mon.hp / mon.maxhp) * 100)) : null;
+          const title = `${mon.name}${mon.hpKnown && mon.maxhp > 0 ? ` · ${mon.hp}/${mon.maxhp} HP` : ''}${
+            mon.fainted ? ' · fainted' : mon.active ? ' · active' : ''
+          }`;
+          return (
+            <div
+              key={`${mon.key}-${i}`}
+              title={title}
+              className={`relative flex h-[42px] items-center justify-center overflow-hidden rounded-lg border-2 border-ink transition ${
+                mon.active && !mon.fainted ? 'bg-gold' : 'bg-cream'
+              } ${mon.fainted ? 'opacity-40 grayscale' : ''}`}
+            >
+              {p ? (
+                <Sprite
+                  src={mon.shiny ? p.sprites.shiny : p.sprites.front}
+                  fallback={p.sprites.artwork}
+                  alt={mon.species}
+                  className={`pointer-events-none size-8 object-contain ${
+                    mon.fainted ? '' : ''
+                  }`}
+                />
+              ) : (
+                <span className="font-pixel text-[8px]">?</span>
+              )}
+              {mon.fainted && (
+                <span className="absolute inset-0 grid place-items-center bg-white/30 font-pixel text-[7px] text-dex">
+                  FNT
+                </span>
+              )}
+              {pct !== null && !mon.fainted && (
+                <span className="absolute right-0 bottom-0 left-0 h-1 overflow-hidden bg-ink/25">
+                  <span
+                    className="block h-full"
+                    style={{ width: `${pct}%`, background: hpColor(pct) }}
+                  />
+                </span>
+              )}
+              {mon.active && !mon.fainted && (
+                <span className="absolute -top-0.5 -right-0.5 size-2.5 rounded-full border-2 border-ink bg-dex" />
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+const LOG_STYLE: Record<LogKind, string> = {
+  turn: 'mt-2.5 mb-1 text-center font-pixel text-[8px] text-ink/55 first:mt-0',
+  move: 'font-bold',
+  info: '',
+  good: 'font-bold text-[#1d6b2c]',
+  bad: 'font-bold text-dex',
+  tera: 'font-bold text-[#6d28d9]',
+  win: 'mt-2 text-center text-base font-black',
+};
+
+function resultTitle(outcome: 'win' | 'lose' | 'tie'): string {
+  if (outcome === 'win') return 'You win!';
+  if (outcome === 'lose') return 'You lose…';
+  return 'It’s a tie!';
+}
+
+function MoveButton({
+  index,
+  moveId,
+  name,
+  pp,
+  maxpp,
+  disabled,
+  onClick,
+}: {
+  index: number;
+  moveId: string;
+  name: string;
+  pp: number;
+  maxpp: number;
+  disabled: boolean;
+  onClick: () => void;
+}) {
+  const data = getMove(moveId);
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={onClick}
+      title={data?.shortDesc}
+      className={`group flex min-w-0 flex-col gap-1 rounded-xl border-[3px] border-ink p-2.5 text-left transition ${
+        disabled
+          ? 'cursor-not-allowed bg-cream/70 opacity-45'
+          : 'cursor-pointer bg-white hover:-translate-y-0.5 hover:bg-cream hover:shadow-pop'
+      }`}
+    >
+      <span className="flex items-center justify-between gap-2">
+        {data ? (
+          <TypeBadge type={data.type} size="xs" />
+        ) : (
+          <span className="rounded-md border-2 border-ink bg-ink px-1.5 py-0.5 text-[10px] font-bold text-white">?</span>
+        )}
+        <span className="font-mono text-[11px] font-bold text-ink/50">
+          {pp}/{maxpp} PP
+        </span>
+      </span>
+      <span className="truncate text-sm leading-tight font-extrabold sm:text-base">{name}</span>
+      <span className="truncate text-[11px] font-semibold text-ink/50">
+        {index + 1}. {data ? `${data.category}${data.basePower ? ` · ${data.basePower} BP` : ''}` : 'Move'}
+      </span>
+    </button>
+  );
+}
+
+export function BattleView({
+  state,
+  seat,
+  oppConnected,
+  rematchVotes,
+  onChoose,
+  onForfeit,
+  onRematch,
+  onLobby,
+}: BattleViewProps) {
+  const mySide = (state.mySide ?? seat) as SideId;
+  const foeSide: SideId = mySide === 'p1' ? 'p2' : 'p1';
+  const myMons = state.sides[mySide].mons;
+  const foeMons = state.sides[foeSide].mons;
+  const myActive = myMons.find((m) => m.active) ?? myMons.find((m) => !m.fainted) ?? myMons[0];
+  const foeActive = foeMons.find((m) => m.active);
+  const opponentName = state.playerNames[foeSide] || state.sides[foeSide].name || 'opponent';
+  const outcome = battleOutcome(state);
+
+  const [sent, setSent] = useState<{ battleId: number; nonce: number } | null>(null);
+  const [teraNonce, setTeraNonce] = useState<number | null>(null);
+  const [switchNonce, setSwitchNonce] = useState<number | null>(null);
+  const logRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const el = logRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [state.log.length, state.battleId]);
+
+  const request = state.request;
+  const awaiting =
+    !!request && sent !== null && sent.battleId === state.battleId && sent.nonce === state.requestNonce;
+  const choose = (choice: string) => {
+    if (!request || awaiting) return;
+    setSent({ battleId: state.battleId, nonce: state.requestNonce });
+    onChoose(choice);
+  };
+
+  const activeReq = request?.active?.[0];
+  const canTera = activeReq?.canTerastallize;
+  const teraOn = !!canTera && teraNonce === state.requestNonce;
+  const switchOpen = !!request && !request.forceSwitch?.[0] && switchNonce === state.requestNonce;
+
+  const chooseLead = (leadIndex: number) => {
+    const order = [leadIndex, ...myMons.map((_, i) => i).filter((i) => i !== leadIndex)];
+    choose(`team ${order.map((i) => i + 1).join('')}`);
+  };
+
+  let controls: React.ReactNode;
+  if (outcome) {
+    const winnerName =
+      state.winnerSeat === 'p1'
+        ? state.playerNames.p1 || state.sides.p1.name
+        : state.winnerSeat === 'p2'
+          ? state.playerNames.p2 || state.sides.p2.name
+          : '';
+    let detail = '';
+    if (state.finishedReason === 'forfeit') {
+      detail = state.forfeitedBy === mySide ? 'You forfeited the battle.' : `${opponentName} forfeited the battle.`;
+    } else if (state.finishedReason === 'tie') {
+      detail = 'Both trainers are still standing.';
+    } else if (state.finishedReason === 'error') {
+      detail = 'The battle ended early because of an engine error.';
+    } else if (winnerName) {
+      detail = `${winnerName} wins the battle!`;
+    }
+    const youVoted = rematchVotes.includes(seat);
+    const oppVoted = rematchVotes.includes(foeSide);
+    controls = (
+      <div className="flex flex-col items-center gap-3 py-2 text-center">
+        <div
+          className={`grid size-16 place-items-center rounded-2xl border-[3px] border-ink shadow-pop ${
+            outcome === 'win' ? 'bg-gold' : outcome === 'lose' ? 'bg-[#ff9a9a]' : 'bg-screen'
+          }`}
+        >
+          {outcome === 'win' ? <Trophy size={30} /> : outcome === 'lose' ? <X size={30} /> : <Swords size={30} />}
+        </div>
+        <div>
+          <h3 className="text-3xl font-black">{resultTitle(outcome)}</h3>
+          <p className="mt-1 text-sm font-semibold text-ink/60">{detail}</p>
+        </div>
+        <div className="flex flex-wrap justify-center gap-2">
+          <button
+            type="button"
+            className="btn bg-gold"
+            onClick={onRematch}
+            disabled={youVoted}
+            title={youVoted ? 'Waiting for your opponent to accept' : undefined}
+          >
+            <RefreshCw size={16} />
+            {youVoted ? 'Rematch sent' : oppVoted ? 'Accept rematch' : 'Rematch'}
+          </button>
+          <button type="button" className="btn bg-white" onClick={onLobby}>
+            Back to lobby
+          </button>
+        </div>
+        {youVoted && !oppVoted && (
+          <p className="text-xs font-semibold text-ink/50">Waiting for {opponentName} to accept a rematch…</p>
+        )}
+        {oppVoted && !youVoted && (
+          <p className="text-xs font-bold text-dex">{opponentName} wants a rematch!</p>
+        )}
+      </div>
+    );
+  } else if (request?.teamPreview) {
+    controls = (
+      <div>
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+          <h3 className="font-pixel text-[10px]">CHOOSE YOUR LEAD</h3>
+          <span className="text-[11px] font-bold text-ink/50">Team preview · pick who goes out first</span>
+        </div>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+          {myMons.map((mon, i) => {
+            const p = getPokemon(mon.species);
+            return (
+              <button
+                key={`${mon.key}-${i}`}
+                type="button"
+                disabled={awaiting}
+                onClick={() => chooseLead(i)}
+                className="flex cursor-pointer items-center gap-2 rounded-xl border-[3px] border-ink bg-white px-2 py-2 text-left transition hover:-translate-y-0.5 hover:bg-gold/45 hover:shadow-pop disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {p ? (
+                  <Sprite
+                    src={mon.shiny ? p.sprites.shiny : p.sprites.front}
+                    fallback={p.sprites.artwork}
+                    alt={mon.species}
+                    className="pointer-events-none size-10 shrink-0 object-contain"
+                  />
+                ) : (
+                  <span className="grid size-10 shrink-0 place-items-center font-pixel text-[8px]">?</span>
+                )}
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-extrabold">{mon.name}</span>
+                  <span className="mt-0.5 flex flex-wrap gap-0.5">
+                    {p?.types.map((t) => (
+                      <TypeBadge key={t} type={t} size="xs" />
+                    ))}
+                  </span>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+        {awaiting && (
+          <p className="mt-3 text-center text-sm font-bold text-ink/55">Lead sent. Waiting for {opponentName}…</p>
+        )}
+      </div>
+    );
+  } else if (request?.forceSwitch?.[0]) {
+    controls = (
+      <div>
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+          <h3 className="font-pixel text-[10px]">CHOOSE YOUR NEXT POKéMON</h3>
+          <span className="text-[11px] font-bold text-ink/50">{myMons.filter((m) => !m.fainted).length} still able to battle</span>
+        </div>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+          {myMons.map((mon, i) => {
+            const p = getPokemon(mon.species);
+            const canSwitch = !mon.fainted && !mon.active && !awaiting;
+            return (
+              <button
+                key={`${mon.key}-${i}`}
+                type="button"
+                disabled={!canSwitch}
+                onClick={() => choose(`switch ${i + 1}`)}
+                className={`flex items-center gap-2 rounded-xl border-[3px] border-ink px-2 py-2 text-left transition ${
+                  canSwitch
+                    ? 'cursor-pointer bg-white hover:-translate-y-0.5 hover:bg-gold/45 hover:shadow-pop'
+                    : 'cursor-not-allowed bg-cream opacity-45'
+                }`}
+              >
+                {p ? (
+                  <Sprite
+                    src={mon.shiny ? p.sprites.shiny : p.sprites.front}
+                    fallback={p.sprites.artwork}
+                    alt={mon.species}
+                    className="pointer-events-none size-10 shrink-0 object-contain"
+                  />
+                ) : (
+                  <span className="grid size-10 shrink-0 place-items-center font-pixel text-[8px]">?</span>
+                )}
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-extrabold">{mon.name}</span>
+                  <span className="block text-[11px] font-semibold text-ink/55">
+                    {mon.fainted ? 'Fainted' : mon.active ? 'Active' : `${Math.round(mon.hp)}/${mon.maxhp} HP`}
+                  </span>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+        {awaiting && <p className="mt-3 text-center text-sm font-bold text-ink/55">Switch sent. Waiting for {opponentName}…</p>}
+      </div>
+    );
+  } else if (request && activeReq) {
+    controls = (
+      <div>
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+          <h3 className="font-pixel text-[10px]">YOUR MOVE</h3>
+          <span className="text-[11px] font-bold text-ink/50">
+            Turn {state.turn} · {myActive?.name ?? 'Active'}
+            {awaiting && ' · choice sent'}
+          </span>
+        </div>
+
+        {state.error && !awaiting && (
+          <div className="mb-3 flex items-start gap-2 rounded-xl border-2 border-ink bg-gold/40 px-3 py-2 text-xs font-bold">
+            <TriangleExclamationPoint size={15} className="mt-0.5 shrink-0 text-dex" /> {state.error}
+          </div>
+        )}
+
+        <div className="grid grid-cols-2 gap-2">
+          {activeReq.moves.map((mv, i) => {
+            const data = getMove(mv.move) ?? getMove(mv.id);
+            return (
+              <MoveButton
+                key={`${mv.id}-${i}`}
+                index={i}
+                moveId={mv.move || mv.id}
+                name={data?.name ?? mv.move}
+                pp={mv.pp}
+                maxpp={mv.maxpp}
+                disabled={awaiting || !!mv.disabled}
+                onClick={() => choose(`move ${i + 1}${teraOn ? ' terastallize' : ''}`)}
+              />
+            );
+          })}
+        </div>
+
+        {canTera && (
+          <button
+            type="button"
+            onClick={() => setTeraNonce(teraOn ? null : state.requestNonce)}
+            disabled={awaiting}
+            aria-pressed={teraOn}
+            className={`mt-2 flex w-full cursor-pointer items-center justify-between gap-3 rounded-xl border-[3px] border-ink px-3 py-2 text-left transition disabled:cursor-not-allowed disabled:opacity-60 ${
+              teraOn ? 'bg-gold shadow-pop' : 'bg-white hover:bg-gold/30'
+            }`}
+          >
+            <span className="flex min-w-0 items-center gap-2 text-sm font-extrabold">
+              <Sparkles size={15} className="shrink-0 text-dex" />
+              Terastallize
+              <TypeBadge type={canTera} size="xs" />
+            </span>
+            <span className="shrink-0 font-pixel text-[8px]">{teraOn ? 'ON' : 'OFF'}</span>
+          </button>
+        )}
+
+        <button
+          type="button"
+          onClick={() => setSwitchNonce(switchOpen ? null : state.requestNonce)}
+          disabled={awaiting || !!activeReq.trapped}
+          title={activeReq.trapped ? 'Your Pokémon is trapped and can’t switch!' : undefined}
+          className="btn mt-2 w-full bg-white py-1.5 text-sm"
+        >
+          <RefreshCw size={15} /> {switchOpen ? 'Hide switches' : 'Switch Pokémon'}
+        </button>
+        {activeReq.trapped && (
+          <p className="mt-1.5 text-center text-xs font-bold text-dex">Your Pokémon is trapped and can’t switch!</p>
+        )}
+
+        {switchOpen && (
+          <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
+            {myMons.map((mon, i) => {
+              const p = getPokemon(mon.species);
+              const canSwitch = !mon.fainted && !mon.active && !awaiting && !activeReq.trapped;
+              return (
+                <button
+                  key={`${mon.key}-${i}`}
+                  type="button"
+                  disabled={!canSwitch}
+                  onClick={() => choose(`switch ${i + 1}`)}
+                  className={`flex items-center gap-2 rounded-xl border-[3px] border-ink px-2 py-1.5 text-left transition ${
+                    canSwitch
+                      ? 'cursor-pointer bg-white hover:-translate-y-0.5 hover:bg-gold/45 hover:shadow-pop'
+                      : 'cursor-not-allowed bg-cream opacity-45'
+                  }`}
+                >
+                  {p ? (
+                    <Sprite
+                      src={mon.shiny ? p.sprites.shiny : p.sprites.front}
+                      fallback={p.sprites.artwork}
+                      alt={mon.species}
+                      className="pointer-events-none size-9 shrink-0 object-contain"
+                    />
+                  ) : (
+                    <span className="grid size-9 shrink-0 place-items-center font-pixel text-[8px]">?</span>
+                  )}
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-xs font-extrabold">{mon.name}</span>
+                    <span className="block text-[10px] font-semibold text-ink/55">
+                      {mon.fainted ? 'Fainted' : mon.active ? 'Active' : `${Math.round(mon.hp)}/${mon.maxhp} HP`}
+                    </span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {awaiting && (
+          <p className="mt-3 text-center text-xs font-bold text-ink/50">
+            Waiting for {opponentName} to choose…
+          </p>
+        )}
+      </div>
+    );
+  } else {
+    controls = (
+      <div className="flex flex-col items-center gap-2 py-5 text-center">
+        <div className="flex gap-1.5">
+          <span className="size-2.5 animate-bounce rounded-full bg-dex [animation-delay:-0.3s]" />
+          <span className="size-2.5 animate-bounce rounded-full bg-dex [animation-delay:-0.15s]" />
+          <span className="size-2.5 animate-bounce rounded-full bg-dex" />
+        </div>
+        <h3 className="text-xl font-black">
+          {oppConnected ? `Waiting for ${opponentName}…` : `${opponentName} disconnected`}
+        </h3>
+        <p className="text-sm font-medium text-ink/55">
+          {oppConnected ? 'Their move will appear here as soon as they choose.' : 'We’ll keep their seat open so they can reconnect.'}
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      {!oppConnected && !state.finished && (
+        <div className="flex items-start gap-2 rounded-2xl border-[3px] border-ink bg-gold px-3 py-2 text-sm font-bold">
+          <TriangleExclamationPoint size={17} className="mt-0.5 shrink-0 text-dex" />
+          {opponentName} disconnected. Waiting for them to reconnect — their seat is being held.
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_330px] lg:items-start">
+        <div className="min-w-0 space-y-4">
+          {/* field */}
+          <div className="card overflow-hidden">
+            <div className="relative overflow-hidden border-b-[3px] border-ink bg-[#ffe9a8] p-4 sm:p-5">
+              <div
+                className="pointer-events-none absolute inset-0 opacity-50"
+                style={{
+                  backgroundImage: 'radial-gradient(rgba(22,22,29,.2) 1px, transparent 1px)',
+                  backgroundSize: '16px 16px',
+                }}
+              />
+              <div className="relative space-y-5 sm:space-y-6">
+                <div className="flex items-center justify-between gap-3 sm:gap-5">
+                  <div className="min-w-0 flex-1">
+                    <ActiveInfo
+                      mon={foeActive}
+                      side={foeSide}
+                      mySide={mySide}
+                      placeholder={oppConnected ? 'Waiting for opponent’s lead…' : 'Opponent is away…'}
+                    />
+                  </div>
+                  <MonSprite mon={foeActive} side={foeSide} mySide={mySide} />
+                </div>
+                <div className="flex items-center justify-between gap-3 sm:gap-5">
+                  <MonSprite mon={myActive} side={mySide} mySide={mySide} />
+                  <div className="min-w-0 flex-1">
+                    <ActiveInfo mon={myActive} side={mySide} mySide={mySide} placeholder="Choose your lead below…" />
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div className="space-y-2 bg-white p-3">
+              <BenchRow label="Your team" mons={myMons} />
+              <BenchRow label="Foe’s team" mons={foeMons} />
+            </div>
+          </div>
+
+          {/* controls */}
+          <div className="card p-4 sm:p-5">
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <span className="font-pixel text-[9px] text-ink/45">
+                {outcome ? 'RESULT' : 'BATTLE'}
+              </span>
+              {!outcome && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (window.confirm('Forfeit this battle?')) onForfeit();
+                  }}
+                  className="cursor-pointer rounded-lg border-2 border-ink bg-white px-2 py-0.5 text-[11px] font-bold text-dex transition hover:bg-dex hover:text-white"
+                >
+                  Forfeit
+                </button>
+              )}
+            </div>
+            {controls}
+          </div>
+        </div>
+
+        {/* log */}
+        <div className="card min-w-0 overflow-hidden lg:sticky lg:top-20">
+          <div className="flex items-center justify-between border-b-[3px] border-ink bg-ink px-3 py-2 text-white">
+            <span className="font-pixel text-[9px] text-gold">BATTLE LOG</span>
+            <span className="text-[11px] font-bold text-white/55">
+              {state.turn ? `Turn ${state.turn}` : 'Team preview'}
+            </span>
+          </div>
+          <div
+            ref={logRef}
+            className="scanlines h-[260px] overflow-y-auto overscroll-contain bg-screen p-3 font-mono text-[12px] leading-relaxed lg:h-[430px]"
+            aria-label="Battle log"
+          >
+            {state.log.length === 0 && <p className="text-ink/50">The battle log appears here.</p>}
+            {state.log.map((entry) => (
+              <p key={entry.id} className={`break-words ${LOG_STYLE[entry.kind]}`}>
+                {entry.text}
+              </p>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

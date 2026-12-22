@@ -18,25 +18,35 @@ function Github({ size = 16 }: { size?: number }) {
 
 const GITHUB = 'https://github.com/Hum2a/pokemon.js';
 
-// The teambuilder is loaded on demand so the landing page stays light.
+// The teambuilder and online battles are loaded on demand so the landing page stays light.
 const Teambuilder = lazy(() => import('./teambuilder/Teambuilder').then((m) => ({ default: m.Teambuilder })));
+const BattleApp = lazy(() => import('./battle/BattleApp').then((m) => ({ default: m.BattleApp })));
 
 function readHash(): Pokemon | null {
   const m = location.hash.match(/^#\/pokemon\/([\w-]+)/);
   return m ? getPokemon(m[1]) ?? null : null;
 }
 
-const isBuilderHash = () => /^#\/teambuilder(?:$|[/?])/.test(location.hash);
+interface Route {
+  builder: boolean;
+  battle: { code: string | null } | null;
+  pokemon: Pokemon | null;
+}
+
+function parseRoute(): Route {
+  const hash = location.hash;
+  if (/^#\/teambuilder(?:$|[/?])/.test(hash)) return { builder: true, battle: null, pokemon: null };
+  const battle = hash.match(/^#\/battle(?:\/([A-Za-z0-9]+))?\/?$/);
+  if (battle) {
+    return { builder: false, battle: { code: battle[1] ? battle[1].toUpperCase() : null }, pokemon: null };
+  }
+  return { builder: false, battle: null, pokemon: readHash() };
+}
 
 export function App() {
-  const [open, setOpen] = useState<Pokemon | null>(readHash);
-  const [builder, setBuilder] = useState(isBuilderHash);
+  const [route, setRoute] = useState<Route>(parseRoute);
   useEffect(() => {
-    const on = () => {
-      const inBuilder = isBuilderHash();
-      setBuilder(inBuilder);
-      setOpen(inBuilder ? null : readHash());
-    };
+    const on = () => setRoute(parseRoute());
     addEventListener('hashchange', on);
     addEventListener('popstate', on);
     return () => {
@@ -44,9 +54,22 @@ export function App() {
       removeEventListener('popstate', on);
     };
   }, []);
-  const openP = useCallback((p: Pokemon) => { history.pushState(null, '', `#/pokemon/${p.id}`); setOpen(p); }, []);
-  const close = useCallback(() => { history.pushState(null, '', location.pathname); setOpen(null); }, []);
-  const closeBuilder = useCallback(() => { history.pushState(null, '', location.pathname); setBuilder(false); }, []);
+  const openP = useCallback((p: Pokemon) => {
+    history.pushState(null, '', `#/pokemon/${p.id}`);
+    setRoute({ builder: false, battle: null, pokemon: p });
+  }, []);
+  const close = useCallback(() => {
+    history.pushState(null, '', location.pathname);
+    setRoute({ builder: false, battle: null, pokemon: null });
+  }, []);
+  const closeBuilder = useCallback(() => {
+    history.pushState(null, '', location.pathname);
+    setRoute({ builder: false, battle: null, pokemon: null });
+  }, []);
+  const closeBattle = useCallback(() => {
+    history.pushState(null, '', location.pathname);
+    setRoute({ builder: false, battle: null, pokemon: null });
+  }, []);
   const potd = pokemonOfTheDay();
 
   return (
@@ -58,11 +81,12 @@ export function App() {
             <span className="font-pixel text-[13px]">pokemon<span className="text-dex">.js</span></span>
           </a>
           <nav className="flex items-center gap-1 text-sm font-bold sm:gap-2">
-            <a href="#dex" className="hidden rounded-lg px-3 py-1.5 hover:bg-cream sm:block">Pokédex</a>
+            <a href="#dex" className="hidden rounded-lg px-3 py-1.5 hover:bg-cream lg:block">Pokédex</a>
             <a href="#/teambuilder" aria-label="Open the teambuilder" className="btn bg-gold px-2.5 py-1.5 text-ink"><Users size={16} /><span className="hidden sm:inline">Teambuilder</span></a>
-            <a href="#playground" className="hidden rounded-lg px-3 py-1.5 hover:bg-cream sm:block">Playground</a>
-            <a href="#api" className="hidden rounded-lg px-3 py-1.5 hover:bg-cream sm:block">API</a>
-            <a href="#install" className="hidden rounded-lg px-3 py-1.5 hover:bg-cream md:block">Install</a>
+            <a href="#/battle" aria-label="Battle other trainers online" className="btn bg-dex px-2.5 py-1.5 text-white"><Swords size={16} /><span className="hidden lg:inline">Battle</span></a>
+            <a href="#playground" className="hidden rounded-lg px-3 py-1.5 hover:bg-cream lg:block">Playground</a>
+            <a href="#api" className="hidden rounded-lg px-3 py-1.5 hover:bg-cream lg:block">API</a>
+            <a href="#install" className="hidden rounded-lg px-3 py-1.5 hover:bg-cream lg:block">Install</a>
             <a href={GITHUB} className="btn bg-ink px-3 py-1.5 text-white" target="_blank" rel="noreferrer"><Github size={16} /> <span className="hidden sm:inline">GitHub</span></a>
           </nav>
         </div>
@@ -76,7 +100,7 @@ export function App() {
           {[
             { icon: Feather, title: 'Tree-shakeable', text: 'Each Pokémon is its own named export. Import pikachu and you ship about 6 KB, not the whole Pokédex.', color: '#ffcb05' },
             { icon: BookOpen, title: 'Everything Showdown knows', text: 'Stats, abilities, learnsets for every gen, evolutions, formes, tiers, matchups, sprites and cries.', color: '#9bd4a3' },
-            { icon: Swords, title: 'Real battles', text: "Simulate full battles on Pokémon Showdown's engine, with greedy or random AIs.", color: '#ff8a8a' },
+            { icon: Swords, title: 'Real battles', text: "Battle other trainers online, or simulate full matches on Pokémon Showdown's engine with greedy or random AIs.", color: '#ff8a8a' },
             { icon: Code2, title: 'Typed to the bone', text: 'TypeScript types for everything, ESM and CJS builds, and zero setup.', color: '#9db7f5' },
           ].map((f) => (
             <div key={f.title} className="card p-5 transition hover:-translate-y-1 hover:shadow-pop-lg">
@@ -148,12 +172,17 @@ export function App() {
         </div>
       </footer>
 
-      {builder && (
+      {route.builder && (
         <Suspense fallback={<div className="fixed inset-0 z-50 grid place-items-center bg-cream"><p className="animate-pulse font-pixel text-xs text-ink/60">LOADING TEAMBUILDER…</p></div>}>
           <Teambuilder onClose={closeBuilder} />
         </Suspense>
       )}
-      {open && !builder && <PokemonModal pokemon={open} onClose={close} onOpen={openP} />}
+      {route.battle && (
+        <Suspense fallback={<div className="fixed inset-0 z-50 grid place-items-center bg-cream"><p className="animate-pulse font-pixel text-xs text-ink/60">LOADING BATTLE…</p></div>}>
+          <BattleApp key={route.battle.code ?? 'lobby'} code={route.battle.code} onClose={closeBattle} />
+        </Suspense>
+      )}
+      {route.pokemon && !route.builder && !route.battle && <PokemonModal pokemon={route.pokemon} onClose={close} onOpen={openP} />}
     </>
   );
 }
@@ -163,6 +192,7 @@ function FooterLinks() {
     <div className="flex flex-wrap gap-2">
       <a href={GITHUB} className="btn bg-white text-ink" target="_blank" rel="noreferrer"><Github size={16} />GitHub</a>
       <a href="#/teambuilder" className="btn bg-screen text-ink"><Users size={16} />Teambuilder</a>
+      <a href="#/battle" className="btn bg-dex text-white"><Swords size={16} />Battle</a>
       <a href="#dex" className="btn bg-gold text-ink">Pokédex</a>
     </div>
   );

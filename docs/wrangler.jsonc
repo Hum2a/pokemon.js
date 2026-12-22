@@ -2,6 +2,7 @@
   "$schema": "../node_modules/wrangler/config-schema.json",
   "name": "pokemonjs",
   "account_id": "e6d408ebc85e159e6e22ee963641d342",
+  "main": "worker/index.js",
   "compatibility_date": "2026-12-07",
   "workers_dev": true,
   "preview_urls": false,
@@ -10,8 +11,28 @@
   },
   "assets": {
     "directory": "./dist",
+    "binding": "ASSETS",
     "not_found_handling": "single-page-application",
+    "run_worker_first": true,
   },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "MATCH",
+        "class_name": "Matchmaker",
+      },
+      {
+        "name": "ROOMS",
+        "class_name": "BattleRoom",
+      },
+    ],
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["Matchmaker", "BattleRoom"],
+    },
+  ],
   "routes": [
     {
       "pattern": "pokemonjs.humza.website",

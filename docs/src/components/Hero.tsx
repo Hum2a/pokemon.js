@@ -1,5 +1,5 @@
 import { allPokemon, getPokemon, type Pokemon } from '@hum2a/pokemon.js';
-import { ChevronLeft, ChevronRight, Sparkles, Users, Volume2 } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Sparkles, Swords, Users, Volume2 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { Code, TypeBadge } from './ui';
 
@@ -33,13 +33,13 @@ export function Hero({ onOpen }: { onOpen: (p: Pokemon) => void }) {
             <span className="text-gold">Get everything.</span>
           </h1>
           <p className="mt-6 max-w-xl text-lg font-medium text-white/90 md:text-xl">
-            <b>pokemon.js</b> gives you all {count} Pokémon and formes as typed, tree-shakeable imports, with stats, matchups, learnsets, evolutions, sprites, cries, a damage calc, a full <b>teambuilder</b> and <b>real Pokémon Showdown battles</b>.
+            <b>pokemon.js</b> gives you all {count} Pokémon and formes as typed, tree-shakeable imports, with stats, matchups, learnsets, evolutions, sprites, cries, a damage calc, a full <b>teambuilder</b> and <b>live online battles</b> on the real Pokémon Showdown engine.
           </p>
           <div className="mt-8 flex flex-wrap gap-3">
             <a href="#dex" className="btn bg-gold px-3 text-ink">Open the Pokédex</a>
             <a href="#/teambuilder" className="btn bg-screen px-3 text-ink"><Users size={17} />Build a team</a>
+            <a href="#/battle" className="btn bg-dex px-3 text-white"><Swords size={17} />Battle online</a>
             <a href="#playground" className="btn bg-white px-3 text-ink">Playground</a>
-            <a href="#api" className="btn bg-ink px-3 text-white">API reference</a>
           </div>
           <div className="mt-8 grid max-w-lg grid-cols-3 gap-3 text-ink">
             {[

@@ -489,6 +489,22 @@ export function Teambuilder({ onClose }: { onClose: () => void }) {
                     <CircleCheck size={15} /> No basic issues found.
                   </p>
                 )}
+
+                {active.sets.length > 0 && (
+                  <a
+                    href="#/battle"
+                    onClick={() => {
+                      try {
+                        sessionStorage.setItem('pokemonjs.battle.preselect', active.id);
+                      } catch {
+                        /* ignore */
+                      }
+                    }}
+                    className="btn mt-3 w-full bg-dex text-white"
+                  >
+                    <Swords size={16} /> Battle with this team
+                  </a>
+                )}
               </section>
 
               <section className="card p-4">
