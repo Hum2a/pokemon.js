@@ -1,6 +1,6 @@
 import { getPokemon, pokemonOfTheDay, type Pokemon } from '@hum2a/pokemon.js';
-import { BookOpen, Box, Code2, Feather, Package, Swords, Zap } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { BookOpen, Box, Code2, Feather, Package, Swords, Users, Zap } from 'lucide-react';
+import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { Api } from './components/Api';
 import { Dex } from './components/Dex';
 import { Hero } from './components/Hero';
@@ -18,20 +18,35 @@ function Github({ size = 16 }: { size?: number }) {
 
 const GITHUB = 'https://github.com/Hum2a/pokemon.js';
 
+// The teambuilder is loaded on demand so the landing page stays light.
+const Teambuilder = lazy(() => import('./teambuilder/Teambuilder').then((m) => ({ default: m.Teambuilder })));
+
 function readHash(): Pokemon | null {
   const m = location.hash.match(/^#\/pokemon\/([\w-]+)/);
   return m ? getPokemon(m[1]) ?? null : null;
 }
 
+const isBuilderHash = () => /^#\/teambuilder(?:$|[/?])/.test(location.hash);
+
 export function App() {
   const [open, setOpen] = useState<Pokemon | null>(readHash);
+  const [builder, setBuilder] = useState(isBuilderHash);
   useEffect(() => {
-    const on = () => setOpen(readHash());
+    const on = () => {
+      const inBuilder = isBuilderHash();
+      setBuilder(inBuilder);
+      setOpen(inBuilder ? null : readHash());
+    };
     addEventListener('hashchange', on);
-    return () => removeEventListener('hashchange', on);
+    addEventListener('popstate', on);
+    return () => {
+      removeEventListener('hashchange', on);
+      removeEventListener('popstate', on);
+    };
   }, []);
   const openP = useCallback((p: Pokemon) => { history.pushState(null, '', `#/pokemon/${p.id}`); setOpen(p); }, []);
   const close = useCallback(() => { history.pushState(null, '', location.pathname); setOpen(null); }, []);
+  const closeBuilder = useCallback(() => { history.pushState(null, '', location.pathname); setBuilder(false); }, []);
   const potd = pokemonOfTheDay();
 
   return (
@@ -44,6 +59,7 @@ export function App() {
           </a>
           <nav className="flex items-center gap-1 text-sm font-bold sm:gap-2">
             <a href="#dex" className="hidden rounded-lg px-3 py-1.5 hover:bg-cream sm:block">Pokédex</a>
+            <a href="#/teambuilder" aria-label="Open the teambuilder" className="btn bg-gold px-2.5 py-1.5 text-ink"><Users size={16} /><span className="hidden sm:inline">Teambuilder</span></a>
             <a href="#playground" className="hidden rounded-lg px-3 py-1.5 hover:bg-cream sm:block">Playground</a>
             <a href="#api" className="hidden rounded-lg px-3 py-1.5 hover:bg-cream sm:block">API</a>
             <a href="#install" className="hidden rounded-lg px-3 py-1.5 hover:bg-cream md:block">Install</a>
@@ -132,15 +148,21 @@ export function App() {
         </div>
       </footer>
 
-      {open && <PokemonModal pokemon={open} onClose={close} onOpen={openP} />}
+      {builder && (
+        <Suspense fallback={<div className="fixed inset-0 z-50 grid place-items-center bg-cream"><p className="animate-pulse font-pixel text-xs text-ink/60">LOADING TEAMBUILDER…</p></div>}>
+          <Teambuilder onClose={closeBuilder} />
+        </Suspense>
+      )}
+      {open && !builder && <PokemonModal pokemon={open} onClose={close} onOpen={openP} />}
     </>
   );
 }
 
 function FooterLinks() {
   return (
-    <div className="flex gap-2">
+    <div className="flex flex-wrap gap-2">
       <a href={GITHUB} className="btn bg-white text-ink" target="_blank" rel="noreferrer"><Github size={16} />GitHub</a>
+      <a href="#/teambuilder" className="btn bg-screen text-ink"><Users size={16} />Teambuilder</a>
       <a href="#dex" className="btn bg-gold text-ink">Pokédex</a>
     </div>
   );
