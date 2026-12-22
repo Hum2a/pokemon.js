@@ -34,6 +34,16 @@
   image-rendering: pixelated;
 }
 
+@utility no-spin {
+  appearance: textfield;
+  -moz-appearance: textfield;
+  &::-webkit-outer-spin-button,
+  &::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+}
+
 @utility card {
   @apply rounded-2xl border-[3px] border-ink bg-white shadow-pop;
 }
