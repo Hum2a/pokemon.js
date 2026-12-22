@@ -120,6 +120,20 @@ export function initialBattleState(mySide: SideId | null = null, battleId = 0): 
   };
 }
 
+/** Showdown choice strings built from zero-based UI indexes. */
+export function buildTeamChoice(leadIndex: number, total: number): string {
+  const order = [leadIndex, ...Array.from({ length: total }, (_, i) => i).filter((i) => i !== leadIndex)];
+  return `team ${order.map((i) => i + 1).join('')}`;
+}
+
+export function buildMoveChoice(moveIndex: number, tera = false): string {
+  return `move ${moveIndex + 1}${tera ? ' terastallize' : ''}`;
+}
+
+export function buildSwitchChoice(monIndex: number): string {
+  return `switch ${monIndex + 1}`;
+}
+
 export function resetForRematch(prev: BattleState): BattleState {
   return initialBattleState(prev.mySide, prev.battleId + 1);
 }
@@ -310,6 +324,7 @@ const WEATHER_TEXT: Record<string, string> = {
   Sandstorm: 'A sandstorm kicked up!',
   SunnyDay: 'The sunlight turned harsh!',
   RainDance: 'It started to rain!',
+  Snowscape: 'It started to snow!',
   Snow: 'It started to snow!',
   Hail: 'It started to hail!',
 };
@@ -372,14 +387,16 @@ function processLine(st: BattleState, line: string) {
   const cmd = p[1];
   switch (cmd) {
     case 'player': {
-      const side = p[2] === 'p2' ? 'p2' : 'p1';
+      const side = p[2];
+      if (side !== 'p1' && side !== 'p2') return;
       const name = p[3] ?? '';
       st.playerNames[side] = name;
       st.sides[side].name = name;
       return;
     }
     case 'poke': {
-      const side = p[2] === 'p2' ? 'p2' : 'p1';
+      const side = p[2];
+      if (side !== 'p1' && side !== 'p2') return;
       const d = parseDetails(p[3] ?? '');
       st.sides[side].mons.push({
         key: `${side}:#${st.sides[side].mons.length}`,
@@ -527,6 +544,7 @@ function processLine(st: BattleState, line: string) {
       addLog(st, 'good', `${who(st, ident)} recovered from ${status === 'par' ? 'paralysis' : status === 'slp' ? 'sleep' : status === 'frz' ? 'being frozen' : status === 'brn' ? 'its burn' : 'poison'}!`);
       return;
     }
+    case 'faint':
     case '-faint': {
       const ident = p[2] ?? '';
       const mon = findMonByIdent(st, ident);
