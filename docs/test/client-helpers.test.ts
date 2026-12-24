@@ -3,14 +3,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   cleanRoomCode,
   clearPending,
+  clampMusicVolume,
+  DEFAULT_MUSIC_SETTINGS,
   getBattleToken,
   makeRoomCode,
   pendingKey,
   readAnimationsEnabled,
   readBattleName,
+  readMusicSettings,
   readPending,
   saveAnimationsEnabled,
   saveBattleName,
+  saveMusicSettings,
   savePending,
   validateTeamSets,
 } from '../src/battle/shared';
@@ -219,6 +223,43 @@ describe('room codes and pending joins', () => {
     expect(readAnimationsEnabled()).toBe(true);
   });
 
+  it('reads, clamps and saves battle music settings', () => {
+    expect(readMusicSettings()).toEqual(DEFAULT_MUSIC_SETTINGS);
+    expect(DEFAULT_MUSIC_SETTINGS).toEqual({ enabled: true, volume: 0.35, trackId: 'chip-showdown' });
+    expect(clampMusicVolume(-1)).toBe(0);
+    expect(clampMusicVolume(2)).toBe(1);
+    expect(clampMusicVolume(Number.NaN)).toBe(DEFAULT_MUSIC_SETTINGS.volume);
+
+    saveMusicSettings({ enabled: false, volume: 0.8, trackId: 'my-track' });
+    expect(JSON.parse(localStore.getItem('pokemonjs.battle.music')!)).toEqual({
+      enabled: false,
+      volume: 0.8,
+      trackId: 'my-track',
+    });
+    expect(readMusicSettings()).toEqual({ enabled: false, volume: 0.8, trackId: 'my-track' });
+
+    // Out-of-range volume is clamped on save and read.
+    saveMusicSettings({ enabled: true, volume: 5, trackId: '  chip-rival  ' });
+    expect(readMusicSettings()).toEqual({ enabled: true, volume: 1, trackId: 'chip-rival' });
+    saveMusicSettings({ enabled: true, volume: -3, trackId: '' });
+    expect(readMusicSettings()).toEqual({ enabled: true, volume: 0, trackId: 'chip-showdown' });
+
+    // Partial / malformed stored objects fall back per field.
+    localStore.setItem(
+      'pokemonjs.battle.music',
+      JSON.stringify({ enabled: 'yes', volume: 9, trackId: 'x'.repeat(120) }),
+    );
+    expect(readMusicSettings()).toEqual({
+      enabled: DEFAULT_MUSIC_SETTINGS.enabled,
+      volume: 1,
+      trackId: 'x'.repeat(80),
+    });
+    localStore.setItem('pokemonjs.battle.music', '{broken');
+    expect(readMusicSettings()).toEqual(DEFAULT_MUSIC_SETTINGS);
+    localStore.setItem('pokemonjs.battle.music', 'null');
+    expect(readMusicSettings()).toEqual(DEFAULT_MUSIC_SETTINGS);
+  });
+
   it('survives storage throwing (private mode / disabled storage)', () => {
     const throwing = {
       getItem() {
@@ -243,6 +284,8 @@ describe('room codes and pending joins', () => {
     expect(() => saveBattleName('Ash')).not.toThrow();
     expect(() => saveAnimationsEnabled(false)).not.toThrow();
     expect(typeof readAnimationsEnabled()).toBe('boolean');
+    expect(readMusicSettings()).toEqual(DEFAULT_MUSIC_SETTINGS);
+    expect(() => saveMusicSettings({ enabled: false, volume: 0.2, trackId: 'chip-rival' })).not.toThrow();
     expect(getBattleToken()).toMatch(/^[A-Za-z0-9_-]{8,80}$/);
   });
 });

@@ -1,9 +1,26 @@
 import { exportTeam, parseTeam, randomTeam, type PokemonSet } from '@hum2a/pokemon.js';
-import { ArrowLeft, Check, Copy, Dices, Sparkles, Swords, TriangleExclamationPoint, Users } from 'lucide-react';
+import {
+  ArrowLeft,
+  AudioLines,
+  Check,
+  Copy,
+  Dices,
+  Pause,
+  Play,
+  Sparkles,
+  Swords,
+  TriangleExclamationPoint,
+  Upload,
+  Users,
+  Volume2,
+  VolumeX,
+  X,
+} from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { copyText, loadBuilderState, type SavedTeam } from '../teambuilder/model';
 import { useEscape } from '../teambuilder/pickers';
 import { BattleView } from './BattleView';
+import { useBattleMusic } from './music/useBattleMusic';
 import {
   addNotice,
   applyChunk,
@@ -117,7 +134,13 @@ export function BattleRoom({ code, onClose }: { code: string; onClose: () => voi
     [],
   );
 
+  const music = useBattleMusic({ active: started, state: battle });
+
   useEscape(() => {
+    if (music.panelOpen) {
+      music.closePanel();
+      return;
+    }
     if (!started || battle.finished) onClose();
   });
 
@@ -421,6 +444,17 @@ export function BattleRoom({ code, onClose }: { code: string; onClose: () => voi
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             <button
               type="button"
+              onClick={music.togglePanel}
+              aria-expanded={music.panelOpen}
+              aria-label="Battle music settings"
+              title="Battle music"
+              className={`btn px-2.5 py-1.5 text-sm text-ink ${music.enabled ? 'bg-lens' : 'bg-white'}`}
+            >
+              <AudioLines size={16} />
+              <span className="hidden md:inline">{music.enabled ? 'Music on' : 'Music off'}</span>
+            </button>
+            <button
+              type="button"
               onClick={toggleAnimations}
               aria-pressed={animations}
               aria-label={animations ? 'Turn battle animations off' : 'Turn battle animations on'}
@@ -445,6 +479,160 @@ export function BattleRoom({ code, onClose }: { code: string; onClose: () => voi
           </div>
         </div>
       </header>
+
+      {music.panelOpen && (
+        <>
+          <div
+            className="fixed inset-0 z-[35] bg-ink/10 backdrop-blur-[1px]"
+            onClick={music.closePanel}
+            aria-hidden="true"
+          />
+          <div
+            role="dialog"
+            aria-label="Battle music"
+            className="card fixed top-[70px] right-3 z-40 max-h-[calc(100vh-88px)] w-[min(330px,calc(100vw-24px))] overflow-y-auto overscroll-contain p-3.5 shadow-pop-lg"
+          >
+            <div className="mb-2.5 flex items-center justify-between gap-2">
+              <h3 className="font-pixel text-[10px]">BATTLE MUSIC</h3>
+              <button
+                type="button"
+                onClick={music.closePanel}
+                aria-label="Close music settings"
+                className="grid size-7 cursor-pointer place-items-center rounded-lg border-2 border-ink bg-white transition hover:bg-gold"
+              >
+                <X size={14} />
+              </button>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={music.toggleEnabled}
+                aria-pressed={music.enabled}
+                className={`btn px-2.5 py-1.5 text-xs ${music.enabled ? 'bg-gold text-ink' : 'bg-white text-ink'}`}
+              >
+                {music.enabled ? <Pause size={14} /> : <Play size={14} />}
+                {music.enabled ? 'Music on' : 'Music off'}
+              </button>
+              <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => music.setVolume(music.volume > 0 ? 0 : 0.35)}
+                  aria-label={music.volume > 0 ? 'Mute music' : 'Unmute music'}
+                  title={music.volume > 0 ? 'Mute music' : 'Unmute music'}
+                  className="grid size-7 shrink-0 cursor-pointer place-items-center rounded-lg border-2 border-ink bg-white transition hover:bg-cream"
+                >
+                  {music.volume > 0 ? <Volume2 size={14} /> : <VolumeX size={14} />}
+                </button>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  step={5}
+                  value={Math.round(music.volume * 100)}
+                  onChange={(e) => music.setVolume(Number(e.target.value) / 100)}
+                  aria-label="Music volume"
+                  className="min-w-0 flex-1 accent-dex"
+                />
+                <span className="w-8 shrink-0 text-right font-mono text-[11px] font-bold">
+                  {Math.round(music.volume * 100)}%
+                </span>
+              </div>
+            </div>
+
+            {music.needsGesture && music.enabled && (
+              <p className="mt-2 rounded-lg border-2 border-dashed border-ink/25 px-2 py-1 text-[11px] font-semibold text-ink/55">
+                Click anywhere in the battle to start audio.
+              </p>
+            )}
+
+            <p className="mt-3 mb-1 text-[10px] font-bold tracking-wide text-ink/45 uppercase">Tracks</p>
+            <div className="space-y-1.5">
+              {music.tracks.map((track) => {
+                const active = !music.localTrack && music.activeTrackId === track.id;
+                return (
+                  <button
+                    key={track.id}
+                    type="button"
+                    onClick={() => music.selectTrack(track.id)}
+                    className={`flex w-full cursor-pointer items-center gap-2 rounded-xl border-2 border-ink px-2.5 py-1.5 text-left transition ${
+                      active ? 'bg-gold' : 'bg-white hover:bg-cream'
+                    }`}
+                  >
+                    <span
+                      className={`grid size-6 shrink-0 place-items-center rounded-full border-2 border-ink ${
+                        active ? 'bg-ink text-gold' : 'bg-cream text-ink/45'
+                      }`}
+                    >
+                      <AudioLines size={12} />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-xs font-extrabold">{track.title}</span>
+                      <span className="block truncate text-[10px] font-semibold text-ink/55">
+                        {track.artist}
+                        {track.source ? ` · ${track.source}` : ''}
+                      </span>
+                    </span>
+                    {track.kind === 'builtin' && (
+                      <span className="shrink-0 rounded border border-ink/25 px-1 py-0.5 font-pixel text-[6px] text-ink/45">
+                        8-BIT
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+            {!music.tracks.some((track) => track.kind === 'file') && (
+              <p className="mt-1.5 text-[10px] font-semibold text-ink/45">
+                Add audio files to <code>public/music/</code> and list them in{' '}
+                <code>public/music/tracks.json</code> to add tracks.
+              </p>
+            )}
+
+            <div className="mt-3 rounded-xl border-2 border-ink bg-cream p-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-[10px] font-bold tracking-wide text-ink/55 uppercase">Local file</p>
+                {music.localTrack && (
+                  <button
+                    type="button"
+                    onClick={music.clearLocalTrack}
+                    className="cursor-pointer text-[10px] font-bold text-dex underline"
+                  >
+                    Use selected track
+                  </button>
+                )}
+              </div>
+              <label className="btn mt-1.5 w-full cursor-pointer bg-white px-2.5 py-1 text-xs">
+                <Upload size={14} /> {music.localTrack ? 'Change audio file…' : 'Choose audio file…'}
+                <input
+                  type="file"
+                  accept="audio/*"
+                  className="sr-only"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (file) music.chooseLocalFile(file);
+                    e.currentTarget.value = '';
+                  }}
+                />
+              </label>
+              {music.localTrack ? (
+                <p className="mt-1.5 truncate text-[11px] font-bold" title={music.localTrack.name}>
+                  Local: {music.localTrack.name}
+                </p>
+              ) : (
+                <p className="mt-1.5 text-[10px] font-semibold text-ink/50">
+                  Plays from this computer only — never uploaded.
+                </p>
+              )}
+            </div>
+
+            <p className="mt-2 text-[10px] font-semibold text-ink/40">
+              Built-in loops are original chiptune tracks. Manifest tracks are served from{' '}
+              <code>public/music/</code>.
+            </p>
+          </div>
+        </>
+      )}
 
       {fatalError ? (
         <main className="mx-auto max-w-xl px-4 py-10 sm:px-5">
