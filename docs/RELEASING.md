@@ -53,6 +53,8 @@ The workflow filename is the file name only, not `.github/workflows/release.yml`
 
 Provenance is requested with `NPM_CONFIG_PROVENANCE=true`. On a trusted publish, npm attaches the provenance attestation to the version.
 
+The npm CLI equivalent (`npm trust github @hum2a/pokemon.js --file release.yml --repo Hum2a/pokemon.js --allow-publish`) needs an interactively browser-authenticated npm session: using the `NPM_TOKEN` secret non-interactively fails with `EOTP`.
+
 ### 3. Workflow permissions
 
 GitHub → **Settings** → **Actions** → **General** → **Workflow permissions**: Read and write permissions. The release workflow's own `permissions` block asks for `contents: write` and `id-token: write`. The repository setting has to allow at least that.
@@ -108,6 +110,8 @@ Suggested rule for `main` (Settings → Branches → Add branch ruleset, or a cl
 - Require a pull request before merging.
 - Require status checks to pass: **`check`**, **`package (Node 18)`**, **`package (Node 20)`**, **`package (Node 22)`**. Those are the CI jobs. Do not require **Deploy docs** or **Release**. Release is `workflow_dispatch` only, and Deploy docs runs on `main`, so requiring either on pull requests blocks every merge.
 - The release workflow pushes the version commit straight to `main`. A rule that forbids pushes from Actions will fail that step. See the workflow-permissions section above.
+
+Current status (2026-12-24): this repository is under the personal account `Hum2a`, where GitHub does not allow listing the GitHub Actions integration as a ruleset bypass actor. A ruleset named **Protect main history** is active for branch deletion and non-fast-forward pushes only; requiring PRs/status checks on `main` needs an organization-owned repository (or a bypass PAT for the release workflow).
 
 ## Showdown data
 
