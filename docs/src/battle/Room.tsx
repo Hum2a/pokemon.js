@@ -5,6 +5,7 @@ import {
   Check,
   Copy,
   Dices,
+  Eye,
   Pause,
   Play,
   Sparkles,
@@ -25,16 +26,20 @@ import {
   addNotice,
   applyChunk,
   applyOver,
+  DEFAULT_TIMER_STATE,
   initialBattleState,
   parseBattleFx,
   type BattleFxEvent,
   type BattleState,
+  type ChatMessage,
   type OverResult,
   type SideId,
+  type TimerState,
 } from './protocol';
 import {
   clearPending,
   getBattleToken,
+  getSpectatorToken,
   readAnimationsEnabled,
   readBattleName,
   readPending,
@@ -49,8 +54,10 @@ import { TeamSprites } from './TeamSprites';
 interface ServerMsg {
   type?: string;
   code?: string;
-  seat?: string;
+  seat?: string | null;
+  spectating?: boolean;
   you?: string;
+  name?: string;
   opponent?: string | null;
   opponentConnected?: boolean;
   started?: boolean;
@@ -60,11 +67,18 @@ interface ServerMsg {
   awaiting?: boolean;
   rematchVotes?: string[];
   data?: string;
-  name?: string;
   reconnected?: boolean;
   votes?: string[];
   message?: string;
   fatal?: boolean;
+  players?: { p1?: string | null; p2?: string | null };
+  spectators?: number;
+  chat?: unknown[];
+  timer?: unknown;
+  id?: number;
+  seatId?: SideId | null;
+  spectator?: boolean;
+  ts?: number;
 }
 
 function asSeat(value: unknown): SideId | null {
@@ -76,7 +90,72 @@ function seatsFrom(values: unknown): SideId[] {
   return values.map(asSeat).filter((v): v is SideId => v !== null);
 }
 
-export function BattleRoom({ code, onClose }: { code: string; onClose: () => void }) {
+function parsePlayers(value: unknown): { p1: string | null; p2: string | null } | null {
+  if (!value || typeof value !== 'object') return null;
+  const raw = value as { p1?: unknown; p2?: unknown };
+  const clean = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 40) : null);
+  return { p1: clean(raw.p1), p2: clean(raw.p2) };
+}
+
+function parseChatList(value: unknown): ChatMessage[] {
+  if (!Array.isArray(value)) return [];
+  const out: ChatMessage[] = [];
+  for (const item of value.slice(-160)) {
+    if (!item || typeof item !== 'object') continue;
+    const raw = item as Record<string, unknown>;
+    if (typeof raw.id !== 'number' || typeof raw.name !== 'string' || typeof raw.message !== 'string') continue;
+    out.push({
+      id: raw.id,
+      name: raw.name.slice(0, 40),
+      seat: asSeat(raw.seat),
+      spectator: raw.spectator === true,
+      message: raw.message.slice(0, 300),
+      ts: typeof raw.ts === 'number' ? raw.ts : 0,
+    });
+  }
+  return out;
+}
+
+function parseChatEntry(msg: ServerMsg): ChatMessage | null {
+  if (typeof msg.id !== 'number' || typeof msg.name !== 'string' || typeof msg.message !== 'string') return null;
+  return {
+    id: msg.id,
+    name: msg.name.slice(0, 40),
+    seat: asSeat(msg.seatId ?? msg.seat),
+    spectator: msg.spectator === true,
+    message: msg.message.slice(0, 300),
+    ts: typeof msg.ts === 'number' ? msg.ts : 0,
+  };
+}
+
+function parseTimer(value: unknown): TimerState {
+  if (!value || typeof value !== 'object') return DEFAULT_TIMER_STATE;
+  const raw = value as Partial<TimerState>;
+  const remaining = (
+    raw.remaining && typeof raw.remaining === 'object' ? raw.remaining : {}
+  ) as { p1?: unknown; p2?: unknown };
+  const running = (
+    raw.running && typeof raw.running === 'object' ? raw.running : {}
+  ) as { p1?: unknown; p2?: unknown };
+  const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(0, v) : 0);
+  return {
+    enabled: raw.enabled === true,
+    remaining: { p1: num(remaining.p1), p2: num(remaining.p2) },
+    running: { p1: running.p1 === true, p2: running.p2 === true },
+    baseMs: typeof raw.baseMs === 'number' && raw.baseMs > 0 ? raw.baseMs : DEFAULT_TIMER_STATE.baseMs,
+    bonusMs: typeof raw.bonusMs === 'number' && raw.bonusMs > 0 ? raw.bonusMs : DEFAULT_TIMER_STATE.bonusMs,
+  };
+}
+
+export function BattleRoom({
+  code,
+  watch = false,
+  onClose,
+}: {
+  code: string;
+  watch?: boolean;
+  onClose: () => void;
+}) {
   const [joinInit] = useState(() => {
     const loaded = loadBuilderState().teams.filter((t) => t.sets.length > 0);
     let preselect = '';
@@ -93,16 +172,24 @@ export function BattleRoom({ code, onClose }: { code: string; onClose: () => voi
       /* ignore */
     }
     const preferred = loaded.find((t) => t.id === preselect) ?? loaded.find((t) => t.id === stored) ?? loaded[0];
-    return { teams: loaded, choice: preferred?.id ?? '__random__' };
+    const pendingInit: PendingJoin | null = watch
+      ? { token: getSpectatorToken(), name: readBattleName(), team: '', spectate: true }
+      : readPending(code);
+    return { teams: loaded, choice: preferred?.id ?? '__random__', pending: pendingInit };
   });
 
-  const [pending, setPending] = useState<PendingJoin | null>(() => readPending(code));
+  const [pending, setPending] = useState<PendingJoin | null>(joinInit.pending);
   const [status, setStatus] = useState<'idle' | 'connecting' | 'connected' | 'reconnecting' | 'error'>(
-    () => (readPending(code) ? 'connecting' : 'idle'),
+    () => (joinInit.pending ? 'connecting' : 'idle'),
   );
   const [fatalError, setFatalError] = useState('');
   const [seat, setSeat] = useState<SideId | null>(null);
-  const [youName, setYouName] = useState(() => readPending(code)?.name ?? '');
+  const [spectating, setSpectating] = useState(() => joinInit.pending?.spectate === true);
+  const [players, setPlayers] = useState<{ p1: string | null; p2: string | null }>({ p1: null, p2: null });
+  const [spectators, setSpectators] = useState(0);
+  const [chat, setChat] = useState<ChatMessage[]>([]);
+  const [timer, setTimer] = useState<TimerState>(DEFAULT_TIMER_STATE);
+  const [youName, setYouName] = useState(() => (joinInit.pending?.spectate ? '' : joinInit.pending?.name ?? ''));
   const [oppName, setOppName] = useState<string | null>(null);
   const [oppConnected, setOppConnected] = useState(false);
   const [started, setStarted] = useState(false);
@@ -157,23 +244,32 @@ export function BattleRoom({ code, onClose }: { code: string; onClose: () => voi
     const handleMessage = (msg: ServerMsg) => {
       switch (msg.type) {
         case 'joined': {
-          const mySeat = asSeat(msg.seat) ?? 'p1';
+          const joiningSpectator = msg.spectating === true;
+          const mySeat = asSeat(msg.seat) ?? (joiningSpectator ? null : 'p1');
           seatRef.current = mySeat;
           setFxQueue([]);
           setSeat(mySeat);
+          setSpectating(joiningSpectator);
           setStatus('connected');
+          const joinedPlayers = parsePlayers(msg.players);
+          if (joinedPlayers) setPlayers(joinedPlayers);
           if (typeof msg.you === 'string' && msg.you) setYouName(msg.you);
           if (typeof msg.opponent === 'string') setOppName(msg.opponent);
           else if (msg.opponent === null) setOppName(null);
           setOppConnected(!!msg.opponentConnected);
           setRematchVotes(seatsFrom(msg.rematchVotes));
+          if (typeof msg.spectators === 'number' && Number.isFinite(msg.spectators)) {
+            setSpectators(Math.max(0, msg.spectators));
+          }
+          if (msg.chat) setChat(parseChatList(msg.chat));
+          if (msg.timer) setTimer(parseTimer(msg.timer));
           const began = !!(msg.started || msg.transcript || msg.finished);
           setStarted(began);
           if (typeof msg.transcript === 'string' && msg.transcript) {
             setBattle((prev) => {
               let st = initialBattleState(mySeat, prev.battleId + 1);
               st = applyChunk(st, msg.transcript as string);
-              if (msg.started && !msg.finished && msg.awaiting === false) {
+              if (!joiningSpectator && msg.started && !msg.finished && msg.awaiting === false) {
                 st = applyChunk(st, '|request|{"wait":true}');
               }
               if (msg.finished && msg.result) st = applyOver(st, msg.result);
@@ -192,6 +288,7 @@ export function BattleRoom({ code, onClose }: { code: string; onClose: () => voi
           setStarted(true);
           setRematchVotes([]);
           setFxQueue([]);
+          setTimer(DEFAULT_TIMER_STATE);
           setBattle((prev) => initialBattleState(seatRef.current ?? prev.mySide, prev.battleId + 1));
           break;
         }
@@ -230,6 +327,33 @@ export function BattleRoom({ code, onClose }: { code: string; onClose: () => voi
         }
         case 'rematch-waiting': {
           setRematchVotes(seatsFrom(msg.votes));
+          break;
+        }
+        case 'players': {
+          const nextPlayers = parsePlayers(msg.players ?? msg);
+          if (nextPlayers) setPlayers(nextPlayers);
+          break;
+        }
+        case 'spectators': {
+          if (typeof msg.spectators === 'number' && Number.isFinite(msg.spectators)) {
+            setSpectators(Math.max(0, msg.spectators));
+          } else if (typeof (msg as { count?: unknown }).count === 'number') {
+            setSpectators(Math.max(0, (msg as { count: number }).count));
+          }
+          break;
+        }
+        case 'chat': {
+          const entry = parseChatEntry(msg);
+          if (entry) {
+            setChat((prev) => {
+              if (prev.some((m) => m.id === entry.id)) return prev;
+              return [...prev, entry].slice(-150);
+            });
+          }
+          break;
+        }
+        case 'timer': {
+          setTimer(parseTimer(msg));
           break;
         }
         case 'error': {
@@ -284,7 +408,16 @@ export function BattleRoom({ code, onClose }: { code: string; onClose: () => voi
         if (disposed || socket !== next) return;
         attempts = 0;
         try {
-          next.send(JSON.stringify({ type: 'join', token: pending.token, name: pending.name, team: pending.team }));
+          next.send(
+            JSON.stringify({
+              type: 'join',
+              token: pending.token,
+              name: pending.name,
+              team: pending.team,
+              ...(pending.spectate ? { spectate: true } : {}),
+              ...(pending.public ? { public: true } : {}),
+            }),
+          );
         } catch {
           /* ignore */
         }
@@ -361,7 +494,7 @@ export function BattleRoom({ code, onClose }: { code: string; onClose: () => voi
   };
 
   const handleBack = () => {
-    if (started && !battle.finished) {
+    if (started && !battle.finished && !spectating) {
       if (!window.confirm('Leave this battle? Your opponent will be notified.')) return;
       send({ type: 'forfeit' });
     }
@@ -399,10 +532,27 @@ export function BattleRoom({ code, onClose }: { code: string; onClose: () => voi
     setPending(join);
   };
 
+  const spectateInstead = () => {
+    const join: PendingJoin = {
+      token: getSpectatorToken(),
+      name: (guestName.trim() || 'Spectator').slice(0, 20),
+      team: '',
+      spectate: true,
+    };
+    savePending(code, join);
+    setJoinError('');
+    setFatalError('');
+    setSpectating(true);
+    setStatus('connecting');
+    setPending(join);
+  };
+
   const effectiveSeat = seat ?? battle.mySide ?? 'p1';
   const foeSeat: SideId = effectiveSeat === 'p1' ? 'p2' : 'p1';
   const displayYou = battle.playerNames[effectiveSeat] || youName || pending?.name || 'You';
   const displayOpp = battle.playerNames[foeSeat] || oppName || '';
+  const displayP1 = battle.playerNames.p1 || players.p1 || 'Player 1';
+  const displayP2 = battle.playerNames.p2 || players.p2 || 'Player 2';
   const chosenJoinSets =
     teamChoice === '__random__' ? null : chosenTeam?.sets ?? null;
   const joinTeamError =
@@ -433,15 +583,29 @@ export function BattleRoom({ code, onClose }: { code: string; onClose: () => voi
             </button>
             <div className="min-w-0">
               <p className="truncate font-pixel text-[8px] tracking-widest text-gold">
-                ROOM {code}
+                {spectating ? `SPECTATING · ROOM ${code}` : `ROOM ${code}`}
                 {status === 'reconnecting' ? ' · RECONNECTING' : status === 'connecting' ? ' · CONNECTING' : ''}
               </p>
               <h1 className="truncate text-lg leading-tight font-black sm:text-xl">
-                {displayOpp ? `${displayYou} vs ${displayOpp}` : 'Private battle room'}
+                {spectating
+                  ? players.p1 || players.p2 || battle.playerNames.p1 || battle.playerNames.p2
+                    ? `${displayP1} vs ${displayP2}`
+                    : 'Spectating battle room'
+                  : displayOpp
+                    ? `${displayYou} vs ${displayOpp}`
+                    : 'Private battle room'}
               </h1>
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+            {spectators > 0 && (
+              <span
+                className="hidden items-center gap-1 rounded-lg border-2 border-white/25 bg-white/10 px-2 py-1 text-[11px] font-bold text-white sm:flex"
+                title={`${spectators} watching`}
+              >
+                <Eye size={13} /> {spectators}
+              </span>
+            )}
             <button
               type="button"
               onClick={music.togglePanel}
@@ -728,9 +892,18 @@ export function BattleRoom({ code, onClose }: { code: string; onClose: () => voi
                 )}
               </div>
               <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                <a href="#/teambuilder" className="text-xs font-bold text-dex underline">
-                  Edit teams in the Teambuilder
-                </a>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                  <a href="#/teambuilder" className="text-xs font-bold text-dex underline">
+                    Edit teams in the Teambuilder
+                  </a>
+                  <button
+                    type="button"
+                    onClick={spectateInstead}
+                    className="flex cursor-pointer items-center gap-1 text-xs font-bold text-dex underline"
+                  >
+                    <Eye size={13} /> Watch as spectator
+                  </button>
+                </div>
                 <button
                   type="button"
                   className="btn bg-dex text-white"
@@ -761,14 +934,22 @@ export function BattleRoom({ code, onClose }: { code: string; onClose: () => voi
                   ? 'Reconnecting to the room…'
                   : status === 'connecting'
                     ? 'Connecting to the room…'
-                    : oppConnected
-                      ? 'Opponent joined — starting battle…'
-                      : 'Waiting for an opponent…'}
+                    : spectating
+                      ? players.p1 && players.p2
+                        ? 'Waiting for the battle to start…'
+                        : players.p1 || players.p2
+                          ? 'Waiting for an opponent to join…'
+                          : 'Waiting for trainers to join…'
+                      : oppConnected
+                        ? 'Opponent joined — starting battle…'
+                        : 'Waiting for an opponent…'}
               </h2>
               <p className="mt-1 font-semibold text-ink/65">
-                {oppConnected
-                  ? 'Get ready. The battle begins as soon as both trainers are set.'
-                  : 'Share the room code or link below with a friend.'}
+                {spectating
+                  ? 'The battle will appear here live as soon as both trainers are ready.'
+                  : oppConnected
+                    ? 'Get ready. The battle begins as soon as both trainers are set.'
+                    : 'Share the room code or link below with a friend.'}
               </p>
             </div>
             <div className="space-y-4 p-5">
@@ -776,14 +957,31 @@ export function BattleRoom({ code, onClose }: { code: string; onClose: () => voi
                 <span className="rounded-xl border-[3px] border-ink bg-white px-3 py-1.5 font-pixel text-xs tracking-widest">
                   {code}
                 </span>
-                <span className="rounded-xl border-[3px] border-ink bg-gold px-2.5 py-1.5 text-xs font-extrabold">
-                  {youName || pending.name}
-                </span>
-                <span className="rounded-xl border-[3px] border-ink bg-white px-2.5 py-1.5 text-xs font-bold text-ink/60">
-                  {pendingSets.length} Pokémon
-                </span>
+                {spectating ? (
+                  <>
+                    <span className="rounded-xl border-[3px] border-ink bg-gold px-2.5 py-1.5 text-xs font-extrabold">
+                      {players.p1 || 'Player 1'}
+                    </span>
+                    <span className="font-pixel text-[8px] text-ink/45">VS</span>
+                    <span className="rounded-xl border-[3px] border-ink bg-white px-2.5 py-1.5 text-xs font-extrabold">
+                      {players.p2 || 'Player 2'}
+                    </span>
+                    <span className="flex items-center gap-1 rounded-xl border-[3px] border-ink bg-lens px-2.5 py-1.5 text-xs font-extrabold">
+                      <Eye size={13} /> {spectators} watching
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <span className="rounded-xl border-[3px] border-ink bg-gold px-2.5 py-1.5 text-xs font-extrabold">
+                      {youName || pending.name}
+                    </span>
+                    <span className="rounded-xl border-[3px] border-ink bg-white px-2.5 py-1.5 text-xs font-bold text-ink/60">
+                      {pendingSets.length} Pokémon
+                    </span>
+                  </>
+                )}
               </div>
-              <TeamSprites sets={pendingSets} size="size-11" className="justify-center" />
+              {!spectating && <TeamSprites sets={pendingSets} size="size-11" className="justify-center" />}
               <div className="flex items-center gap-2">
                 <input
                   readOnly
@@ -799,7 +997,10 @@ export function BattleRoom({ code, onClose }: { code: string; onClose: () => voi
               </div>
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border-2 border-dashed border-ink/20 px-3 py-2 text-xs font-semibold text-ink/55">
                 <span className="flex items-center gap-1.5">
-                  <Users size={14} /> The battle starts as soon as a second trainer opens this link.
+                  <Users size={14} />{' '}
+                  {spectating
+                    ? 'Share the room link with friends — they can watch or join.'
+                    : 'The battle starts as soon as a second trainer opens this link.'}
                 </span>
                 <button type="button" className="cursor-pointer font-bold text-dex underline" onClick={goLobby}>
                   Leave room
@@ -819,7 +1020,14 @@ export function BattleRoom({ code, onClose }: { code: string; onClose: () => voi
           <BattleView
             state={battle}
             seat={effectiveSeat}
-            oppConnected={oppConnected}
+            spectating={spectating}
+            players={players}
+            chat={chat}
+            chatConnected={status === 'connected'}
+            onChat={(message) => send({ type: 'chat', message })}
+            timer={timer}
+            onStartTimer={() => send({ type: 'timer' })}
+            oppConnected={spectating ? true : oppConnected}
             rematchVotes={rematchVotes}
             animations={animations}
             fxQueue={fxQueue}

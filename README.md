@@ -25,7 +25,7 @@ The bundle-size badge is the tree-shaken `import { pikachu }` path (about 6 KB m
 - Showdown / PokePaste team import and export, legality checks, and random teams
 - Damage rolls from [@smogon/calc](https://github.com/smogon/damage-calc), on `@hum2a/pokemon.js/calc`
 - Real battles on [@pkmn/sim](https://github.com/pkmn/ps), on `@hum2a/pokemon.js/battle`
-- Live online battles on the docs site: random matchmaking, private rooms, team preview, Tera, rematches, reconnects, battle animations, and original chiptune music with a `public/music/tracks.json` track manifest and local-file playback
+- Live online battles on the docs site: random matchmaking, private rooms, team preview, Tera, rematches, reconnects, battle animations, spectating, room chat, an optional battle timer with timeout forfeits, keyboard shortcuts, and original chiptune music with a `public/music/tracks.json` track manifest and local-file playback
 - Sprites and cries as Pokémon Showdown CDN URLs, not bundled files
 
 ## Install

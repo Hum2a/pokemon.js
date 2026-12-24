@@ -6,6 +6,7 @@ import {
   battleOutcome,
   buildMoveChoice,
   buildSwitchChoice,
+  buildTeamChoice,
   initialBattleState,
   resetForRematch,
   type BattleState,
@@ -25,6 +26,7 @@ import {
   closeAllSockets,
   joinAndStart,
   joinRoom,
+  joinSpectator,
   linesSince,
   nextRequest,
   nextToken,
@@ -56,6 +58,59 @@ function parseAll(client: TestSocket, seat: 'p1' | 'p2'): BattleState {
   return state;
 }
 
+/** Rebuild a seatless spectator state from a public transcript plus subsequent chunks. */
+function parsePublic(client: TestSocket, transcript = ''): BattleState {
+  let state = applyChunk(initialBattleState(null), transcript);
+  for (const msg of client.messages) {
+    if (msg.type === 'chunk' && typeof msg.data === 'string') state = applyChunk(state, msg.data);
+  }
+  return state;
+}
+
+interface LiveRoomInfo {
+  code: string;
+  p1: string;
+  p2: string;
+  turn: number;
+  phase: 'preview' | 'battle';
+  spectators: number;
+  startedAt: number;
+}
+
+async function listLiveRooms(): Promise<LiveRoomInfo[]> {
+  const res = await fetch(`${baseUrl}/api/rooms`);
+  expect(res.status).toBe(200);
+  const data = (await res.json()) as { rooms: LiveRoomInfo[] };
+  return data.rooms;
+}
+
+async function waitForLiveRoom(
+  code: string,
+  predicate: (room: LiveRoomInfo) => boolean = () => true,
+  timeout = 5000,
+): Promise<LiveRoomInfo> {
+  const deadline = Date.now() + timeout;
+  let last: LiveRoomInfo[] = [];
+  while (Date.now() < deadline) {
+    last = await listLiveRooms();
+    const match = last.find((room) => room.code === code);
+    if (match && predicate(match)) return match;
+    await sleep(100);
+  }
+  throw new Error(`Room ${code} was not listed as expected. Rooms: ${JSON.stringify(last)}`);
+}
+
+async function waitForRoomUnlisted(code: string, timeout = 5000): Promise<void> {
+  const deadline = Date.now() + timeout;
+  let last: LiveRoomInfo[] = [];
+  while (Date.now() < deadline) {
+    last = await listLiveRooms();
+    if (!last.some((room) => room.code === code)) return;
+    await sleep(100);
+  }
+  throw new Error(`Room ${code} stayed listed. Rooms: ${JSON.stringify(last)}`);
+}
+
 function parseFrom(client: TestSocket, from: number, seat: 'p1' | 'p2', previous?: BattleState): BattleState {
   let state = previous ?? initialBattleState(seat);
   for (const msg of client.messages.slice(from)) {
@@ -69,7 +124,7 @@ async function matchSocket(): Promise<TestSocket> {
 }
 
 beforeAll(async () => {
-  server = await startDevServer();
+  server = await startDevServer({ vars: { TIMER_BASE_MS: 5000, TIMER_BONUS_MS: 1000 } });
   baseUrl = server.baseUrl;
 }, 180000);
 
@@ -1510,5 +1565,417 @@ describe('multiple concurrent players and room isolation', () => {
       { from: bhFrom },
     );
     expect(hostWait).toBeTruthy();
+  });
+});
+
+describe('live directory, spectating and room chat', () => {
+  it('lists active battles, updates turn and watcher counts, and removes finished rooms', async () => {
+    const waitingCode = nextRoom();
+    const waitingHost = await joinRoom(baseUrl, waitingCode, { name: 'Solo', team: TEAM_STURDY });
+    expect(waitingHost.joined?.seat).toBe('p1');
+    await sleep(200);
+    expect((await listLiveRooms()).some((room) => room.code === waitingCode)).toBe(false);
+
+    const forbidden = await fetch(`${baseUrl}/api/rooms`, { method: 'POST' });
+    expect(forbidden.status).toBe(405);
+
+    // Private rooms (created by link/code) are watchable by link but never listed publicly.
+    const privateCode = nextRoom();
+    await joinAndStart(
+      baseUrl,
+      privateCode,
+      { name: 'Priv', team: TEAM_STURDY },
+      { name: 'Ate', team: TEAM_FISH },
+    );
+    await sleep(300);
+    expect((await listLiveRooms()).some((room) => room.code === privateCode)).toBe(false);
+
+    const code = nextRoom();
+    const battle = await joinAndStart(
+      baseUrl,
+      code,
+      { name: 'Ash', team: TEAM_STURDY, public: true },
+      { name: 'Gary', team: TEAM_FISH, public: true },
+    );
+    const preview = await waitForLiveRoom(code);
+    expect(preview).toMatchObject({ code, p1: 'Ash', p2: 'Gary', turn: 0, phase: 'preview', spectators: 0 });
+
+    await chooseLeads(battle, 0, 0);
+    const turnOne = await waitForLiveRoom(code, (room) => room.phase === 'battle' && room.turn === 1);
+    expect(turnOne).toMatchObject({ p1: 'Ash', p2: 'Gary', turn: 1, phase: 'battle' });
+
+    const watcher = await joinSpectator(baseUrl, code, { name: 'Misty' });
+    expect(watcher.joined?.spectating).toBe(true);
+    const watched = await waitForLiveRoom(code, (room) => room.spectators === 1);
+    expect(watched.spectators).toBe(1);
+    await watcher.sock.closeAndWait();
+    const unwatched = await waitForLiveRoom(code, (room) => room.spectators === 0);
+    expect(unwatched.spectators).toBe(0);
+
+    const gFrom = battle.guestSock.mark();
+    battle.guestSock.send({ type: 'forfeit' });
+    const over = await waitForControl(battle.guestSock, 'over', gFrom);
+    expect(over.result).toEqual({ winnerSeat: 'p1', reason: 'forfeit', forfeitedBy: 'p2' });
+    await waitForRoomUnlisted(code);
+  });
+
+  it('lets a spectator watch live, read public state, chat and see the result', async () => {
+    const code = nextRoom();
+    const battle = await joinAndStart(
+      baseUrl,
+      code,
+      { name: 'Ash', team: TEAM_STURDY },
+      { name: 'Gary', team: TEAM_FISH },
+    );
+    await chooseLeads(battle, 0, 0);
+    const hostMark = battle.hostSock.mark();
+    const guestMark = battle.guestSock.mark();
+
+    const watcher = await joinSpectator(baseUrl, code, { name: 'Misty' });
+    const wj = watcher.joined!;
+    expect(wj).toMatchObject({
+      type: 'joined',
+      spectating: true,
+      code,
+      seat: null,
+      started: true,
+      finished: false,
+      awaiting: false,
+      result: null,
+      rematchVotes: [],
+      players: { p1: 'Ash', p2: 'Gary' },
+      spectators: 1,
+      chat: [],
+    });
+    expect(wj.transcript).toContain('|player|p1|Ash|');
+    expect(wj.transcript).toContain('|player|p2|Gary|');
+    expect(wj.transcript).toContain('|switch|p1a: Lugia');
+    expect(wj.transcript).toContain('|switch|p2a: Magikarp');
+    expect(wj.transcript).toContain('|turn|1');
+    expect(wj.transcript).not.toContain('|request|');
+    expect(wj.transcript).not.toContain('|error|');
+
+    const countMsg = await battle.hostSock.waitFor((m) => m.type === 'spectators', { from: hostMark });
+    expect(countMsg.count).toBe(1);
+    await battle.guestSock.waitFor((m) => m.type === 'spectators' && m.count === 1, { from: guestMark });
+    await watcher.sock.waitFor((m) => m.type === 'spectators' && m.count === 1);
+    await sleep(80);
+
+    // A spectator has no seat: choices, forfeits, rematches and timers are ignored.
+    const wMark = watcher.sock.mark();
+    watcher.sock.send({ type: 'choice', choice: 'move 1' });
+    watcher.sock.send({ type: 'choice', choice: 'forfeit' });
+    watcher.sock.send({ type: 'forfeit' });
+    watcher.sock.send({ type: 'rematch' });
+    watcher.sock.send({ type: 'timer' });
+    await sleep(180);
+    expect(watcher.sock.messages.slice(wMark)).toEqual([]);
+
+    // Spectator chat is sanitized, broadcast to both players and stored in room history.
+    watcher.sock.send({ type: 'chat', message: '  go\u0007 Ash!\n' });
+    const specChat = await battle.hostSock.waitFor(
+      (m) => m.type === 'chat' && m.message === 'go Ash!',
+      { from: hostMark, label: 'host sees spectator chat' },
+    );
+    expect(specChat).toMatchObject({ name: 'Misty', seat: null, spectator: true, message: 'go Ash!' });
+    await battle.guestSock.waitFor((m) => m.type === 'chat' && m.id === specChat.id, { from: guestMark });
+    await watcher.sock.waitFor((m) => m.type === 'chat' && m.id === specChat.id, { from: wMark });
+
+    battle.hostSock.send({ type: 'chat', message: 'Good luck!' });
+    const hostChat = await watcher.sock.waitFor(
+      (m) => m.type === 'chat' && m.message === 'Good luck!',
+      { from: wMark, label: 'spectator sees player chat' },
+    );
+    expect(hostChat).toMatchObject({ name: 'Ash', seat: 'p1', spectator: false });
+
+    // Blank / non-string chat is ignored.
+    const badChatMark = battle.hostSock.mark();
+    watcher.sock.send({ type: 'chat', message: '   ' });
+    watcher.sock.send({ type: 'chat', message: 42 });
+    await sleep(150);
+    expect(battle.hostSock.messages.slice(badChatMark).filter((m) => m.type === 'chat')).toEqual([]);
+
+    // A sender is rate limited: rapid messages only deliver the first one.
+    await sleep(450);
+    const spamMark = battle.hostSock.mark();
+    watcher.sock.send({ type: 'chat', message: 'first' });
+    watcher.sock.send({ type: 'chat', message: 'second' });
+    await sleep(300);
+    const spam = battle.hostSock.messages.slice(spamMark).filter((m) => m.type === 'chat');
+    expect(spam.map((m) => m.message)).toEqual(['first']);
+
+    // Live turn: the spectator receives the public chunk only, never requests/errors.
+    const turnMark = watcher.sock.mark();
+    await chooseBoth(battle.hostSock, battle.guestSock, buildMoveChoice(0), buildMoveChoice(0));
+    const turnTwo = await watcher.sock.waitFor(
+      (m) => m.type === 'chunk' && chunkLines(m).some((line) => line === '|turn|2'),
+      { from: turnMark, label: 'spectator public turn 2' },
+    );
+    expect(chunkLines(turnTwo).some((line) => line.startsWith('|request|'))).toBe(false);
+    const streamed = watcher.sock.messages
+      .slice(turnMark)
+      .filter((m) => m.type === 'chunk')
+      .map((m) => m.data)
+      .join('\n');
+    expect(streamed).toContain('|move|p1a: Lugia|Calm Mind');
+    expect(streamed).toContain('|move|p2a: Magikarp|Splash');
+    expect(streamed).not.toContain('|request|');
+    expect(streamed).not.toContain('|error|');
+
+    const spectating = parsePublic(watcher.sock, wj.transcript);
+    expect(spectating).toMatchObject({ mySide: null, turn: 2, finished: false, error: null });
+    expect(spectating.playerNames).toEqual({ p1: 'Ash', p2: 'Gary' });
+    expect(spectating.log.map((l) => l.text)).toEqual(
+      expect.arrayContaining(['Ash: Lugia used Calm Mind!', 'Gary: Magikarp used Splash!', 'Turn 2']),
+    );
+    expect(spectating.log.some((l) => l.text.startsWith('You:') || l.text.startsWith('Foe:'))).toBe(false);
+    expect(spectating.sides.p1.mons[0]).toMatchObject({ name: 'Lugia', active: true });
+    expect(spectating.sides.p2.mons[0]).toMatchObject({ name: 'Magikarp', active: true });
+
+    // Finish by forfeit: result reaches players and spectators; spectator state words it neutrally.
+    const specOverFrom = watcher.sock.mark();
+    const hOverFrom = battle.hostSock.mark();
+    battle.guestSock.send({ type: 'forfeit' });
+    const [hOver, sOver] = await Promise.all([
+      waitForControl(battle.hostSock, 'over', hOverFrom),
+      watcher.sock.waitFor((m) => m.type === 'over', { from: specOverFrom, label: 'spectator over' }),
+    ]);
+    expect(hOver.result).toEqual({ winnerSeat: 'p1', reason: 'forfeit', forfeitedBy: 'p2' });
+    expect(sOver.result).toEqual(hOver.result);
+    const ended = applyOver(spectating, sOver.result);
+    expect(ended).toMatchObject({ finished: true, finishedReason: 'forfeit', winnerSeat: 'p1', forfeitedBy: 'p2' });
+    expect(ended.log.at(-1)?.text).toBe('Gary forfeited the battle.');
+    expect(battleOutcome(ended)).toBe('win');
+
+    // Reconnecting the spectator token after the battle restores result, public transcript and chat.
+    await watcher.sock.closeAndWait();
+    const watcherBack = await joinSpectator(baseUrl, code, { token: watcher.token, name: watcher.name });
+    expect(watcherBack.joined).toMatchObject({
+      spectating: true,
+      started: true,
+      finished: true,
+      result: hOver.result,
+      spectators: 1,
+    });
+    expect(watcherBack.joined!.transcript).toContain('|move|p1a: Lugia|Calm Mind');
+    expect(watcherBack.joined!.transcript).not.toContain('|request|');
+    const history = (watcherBack.joined!.chat as { name: string; message: string }[]).map((c) => [
+      c.name,
+      c.message,
+    ]);
+    expect(history).toEqual(
+      expect.arrayContaining([
+        ['Misty', 'go Ash!'],
+        ['Ash', 'Good luck!'],
+        ['Misty', 'first'],
+      ]),
+    );
+    expect(history.some(([, text]) => text === 'second')).toBe(false);
+  });
+
+  it('follows a waiting room into the battle and replaces a reconnecting spectator socket', async () => {
+    const code = nextRoom();
+    const host = await joinRoom(baseUrl, code, { name: 'Ash', team: TEAM_STURDY });
+    expect(host.joined?.seat).toBe('p1');
+    const watcher = await joinSpectator(baseUrl, code, { name: 'Brock' });
+    expect(watcher.joined).toMatchObject({
+      spectating: true,
+      started: false,
+      finished: false,
+      awaiting: false,
+      players: { p1: 'Ash', p2: null },
+      spectators: 1,
+      transcript: '',
+    });
+    const mark = watcher.sock.mark();
+    const guest = await joinRoom(baseUrl, code, { name: 'Gary', team: TEAM_FISH });
+    expect(guest.joined?.seat).toBe('p2');
+
+    const playersMsg = await watcher.sock.waitFor(
+      (m) => m.type === 'players' && m.players?.p2 === 'Gary',
+      { from: mark, label: 'spectator players update' },
+    );
+    expect(playersMsg.players).toEqual({ p1: 'Ash', p2: 'Gary' });
+    await watcher.sock.waitFor((m) => m.type === 'restart', { from: mark, label: 'spectator restart' });
+    const line = await waitForLine(watcher.sock, (l) => l.startsWith('|player|p1|Ash|'), mark, {
+      label: 'spectator follows public chunks',
+    });
+    expect(line.line).toContain('Ash');
+    expect(linesSince(watcher.sock).some((l) => l.startsWith('|request|'))).toBe(false);
+
+    const watcher2 = await joinSpectator(baseUrl, code, { token: watcher.token, name: watcher.name });
+    expect(watcher2.joined).toMatchObject({ spectating: true, started: true, spectators: 1 });
+    expect((await watcher.sock.waitClosed()).code).toBe(4003);
+
+    const badSock = await openSocket(wsUrl(baseUrl, `/api/room?code=${code}`));
+    const badMark = badSock.mark();
+    badSock.send({ type: 'join', token: 'short', name: 'Nope', spectate: true });
+    const badErr = await badSock.waitFor((m) => m.type === 'error', { from: badMark });
+    expect(badErr).toMatchObject({ fatal: true, message: 'Invalid spectator token.' });
+    expect((await badSock.waitClosed()).code).toBe(4001);
+  });
+});
+
+describe('battle timer', () => {
+  it('starts from a player request, ticks while choosing, settles on a choice and grants turn bonuses', async () => {
+    const code = nextRoom();
+    const battle = await joinAndStart(
+      baseUrl,
+      code,
+      { name: 'Ash', team: TEAM_STURDY },
+      { name: 'Gary', team: TEAM_FISH },
+    );
+    const watcher = await joinSpectator(baseUrl, code, { name: 'Misty' });
+    await battle.hostSock.waitFor((m) => m.type === 'spectators' && m.count === 1);
+    await battle.guestSock.waitFor((m) => m.type === 'spectators' && m.count === 1);
+    await watcher.sock.waitFor((m) => m.type === 'spectators' && m.count === 1);
+    const hostMark = battle.hostSock.mark();
+    const guestMark = battle.guestSock.mark();
+    const watcherMark = watcher.sock.mark();
+
+    // Spectators cannot start the timer.
+    watcher.sock.send({ type: 'timer' });
+    await sleep(200);
+    expect(watcher.sock.messages.slice(watcherMark).filter((m) => m.type === 'timer')).toEqual([]);
+
+    battle.hostSock.send({ type: 'timer' });
+    const [tHost, tGuest, tSpec] = await Promise.all([
+      battle.hostSock.waitFor((m) => m.type === 'timer' && m.enabled === true, {
+        from: hostMark,
+        label: 'host timer enabled',
+      }),
+      battle.guestSock.waitFor((m) => m.type === 'timer' && m.enabled === true, {
+        from: guestMark,
+        label: 'guest timer enabled',
+      }),
+      watcher.sock.waitFor((m) => m.type === 'timer' && m.enabled === true, {
+        from: watcherMark,
+        label: 'spectator timer enabled',
+      }),
+    ]);
+    expect(tHost).toEqual(tGuest);
+    expect(tHost).toEqual(tSpec);
+    expect(tHost).toMatchObject({
+      enabled: true,
+      running: { p1: true, p2: true },
+      baseMs: 5000,
+      bonusMs: 1000,
+    });
+    expect(tHost.remaining.p1).toBeGreaterThan(4000);
+    expect(tHost.remaining.p1).toBeLessThanOrEqual(5000);
+
+    const ticked = await battle.hostSock.waitFor(
+      (m) =>
+        m.type === 'timer' &&
+        m.remaining.p1 < tHost.remaining.p1 - 700 &&
+        m.remaining.p2 < tHost.remaining.p2 - 700,
+      { from: hostMark, timeout: 3500, label: 'timer ticked down' },
+    );
+    expect(ticked.running).toEqual({ p1: true, p2: true });
+
+    // Host picks a lead: host's clock settles, guest's keeps running.
+    const afterChoice = battle.hostSock.mark();
+    battle.hostSock.send({ type: 'choice', choice: buildTeamChoice(0, 2) });
+    const stopped = await battle.hostSock.waitFor(
+      (m) => m.type === 'timer' && m.enabled === true && m.running.p1 === false,
+      { from: afterChoice, timeout: 2500, label: 'host clock settled' },
+    );
+    expect(stopped.running.p2).toBe(true);
+    const hostRemaining = stopped.remaining.p1;
+    expect(hostRemaining).toBeGreaterThan(0);
+    const guestStillTicking = await battle.hostSock.waitFor(
+      (m) =>
+        m.type === 'timer' &&
+        m.remaining.p1 === hostRemaining &&
+        m.running.p1 === false &&
+        m.running.p2 === true &&
+        m.remaining.p2 < stopped.remaining.p2 - 300,
+      { from: afterChoice, timeout: 3000, label: 'guest clock keeps ticking' },
+    );
+    expect(guestStillTicking.running).toEqual({ p1: false, p2: true });
+
+    // Guest picks a lead too: the turn 1 requests grant both clocks a bonus and resume ticking.
+    const resumedFrom = battle.hostSock.mark();
+    battle.guestSock.send({ type: 'choice', choice: buildTeamChoice(0, 2) });
+    const resumed = await battle.hostSock.waitFor(
+      (m) =>
+        m.type === 'timer' &&
+        m.enabled === true &&
+        m.running.p1 === true &&
+        m.running.p2 === true &&
+        m.remaining.p1 > hostRemaining + 500,
+      { from: resumedFrom, timeout: 3500, label: 'timer resumed with bonus' },
+    );
+    expect(resumed.remaining.p2).toBeGreaterThan(0);
+
+    // Finishing the battle stops the timer.
+    const overFrom = battle.guestSock.mark();
+    battle.guestSock.send({ type: 'forfeit' });
+    const over = await waitForControl(battle.guestSock, 'over', overFrom);
+    expect(over.result).toEqual({ winnerSeat: 'p1', reason: 'forfeit', forfeitedBy: 'p2' });
+    const endMark = battle.hostSock.mark();
+    await sleep(700);
+    expect(battle.hostSock.messages.slice(endMark).filter((m) => m.type === 'timer')).toEqual([]);
+  });
+
+  it('forfeits a player who runs out of time and reports the timeout everywhere', async () => {
+    const code = nextRoom();
+    const battle = await joinAndStart(
+      baseUrl,
+      code,
+      { name: 'Ash', team: TEAM_STURDY },
+      { name: 'Gary', team: TEAM_FISH },
+    );
+    const watcher = await joinSpectator(baseUrl, code, { name: 'Misty' });
+    await battle.hostSock.waitFor((m) => m.type === 'spectators' && m.count === 1);
+    await watcher.sock.waitFor((m) => m.type === 'spectators' && m.count === 1);
+    const hostFrom = battle.hostSock.mark();
+    const guestFrom = battle.guestSock.mark();
+    const specFrom = watcher.sock.mark();
+
+    battle.hostSock.send({ type: 'timer' });
+    await battle.hostSock.waitFor((m) => m.type === 'timer' && m.enabled === true, { from: hostFrom });
+    // Host commits their lead; only the idle guest's clock keeps running.
+    battle.hostSock.send({ type: 'choice', choice: buildTeamChoice(0, 2) });
+    await battle.hostSock.waitFor(
+      (m) => m.type === 'timer' && m.enabled === true && m.running.p1 === false && m.running.p2 === true,
+      { from: hostFrom, timeout: 2500, label: 'only guest clock running' },
+    );
+    const counted = await battle.hostSock.waitFor(
+      (m) => m.type === 'timer' && m.enabled === true && m.remaining.p2 < 4600,
+      { from: hostFrom, timeout: 2500, label: 'guest timer counting down' },
+    );
+    expect(counted.running.p2).toBe(true);
+
+    const [hOver, gOver, sOver] = await Promise.all([
+      waitForControl(battle.hostSock, 'over', hostFrom, { timeout: 12000, label: 'host timeout over' }),
+      waitForControl(battle.guestSock, 'over', guestFrom, { timeout: 12000, label: 'guest timeout over' }),
+      watcher.sock.waitFor((m) => m.type === 'over', {
+        from: specFrom,
+        timeout: 12000,
+        label: 'spectator timeout over',
+      }),
+    ]);
+    expect(hOver.result).toEqual({ winnerSeat: 'p1', reason: 'timeout', timedOutBy: 'p2' });
+    expect(gOver.result).toEqual(hOver.result);
+    expect(sOver.result).toEqual(hOver.result);
+
+    const stopMark = battle.hostSock.mark();
+    await sleep(700);
+    expect(battle.hostSock.messages.slice(stopMark).filter((m) => m.type === 'timer')).toEqual([]);
+
+    const hostState = applyOver(parseAll(battle.hostSock, 'p1'), hOver.result);
+    const guestState = applyOver(parseAll(battle.guestSock, 'p2'), gOver.result);
+    expect(hostState).toMatchObject({ finished: true, finishedReason: 'timeout', timedOutBy: 'p2' });
+    expect(battleOutcome(hostState)).toBe('win');
+    expect(battleOutcome(guestState)).toBe('lose');
+    expect(hostState.log.at(-1)?.text).toBe('Your opponent ran out of time.');
+    expect(guestState.log.at(-1)?.text).toBe('You ran out of time.');
+
+    const specState = applyOver(parsePublic(watcher.sock, watcher.joined?.transcript ?? ''), sOver.result);
+    expect(specState).toMatchObject({ finished: true, finishedReason: 'timeout', timedOutBy: 'p2' });
+    expect(specState.playerNames).toEqual({ p1: 'Ash', p2: 'Gary' });
+    expect(specState.log.at(-1)?.text).toBe('Gary ran out of time.');
+    expect(battleOutcome(specState)).toBe('win');
   });
 });

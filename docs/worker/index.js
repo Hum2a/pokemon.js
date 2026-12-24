@@ -1,4 +1,4 @@
-import { BattleStreams, Dex, Teams } from '@pkmn/sim';
+﻿import { BattleStreams, Dex, Teams } from '@pkmn/sim';
 
 const ROOM_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const CHOICE_RE = /^(move [1-4]( terastallize)?|switch [1-6]|team [1-6]{1,6}|forfeit)$/;
@@ -105,9 +105,59 @@ export class Matchmaker {
     this.env = env;
     this.queue = { random: [], team: [] };
     this.queued = new Map();
+    this.rooms = new Map();
+  }
+
+  pruneRooms() {
+    const cutoff = Date.now() - 15 * 60 * 1000;
+    for (const [code, room] of this.rooms) {
+      if (!room || room.finished || !room.started || (room.updatedAt ?? 0) < cutoff) this.rooms.delete(code);
+    }
+  }
+
+  async handleRoomUpdate(request) {
+    let body;
+    try {
+      body = await request.json();
+    } catch {
+      return jsonResponse({ error: 'Invalid JSON.' }, 400);
+    }
+    const room = body && typeof body.room === 'object' && body.room ? body.room : null;
+    const code = typeof room?.code === 'string' ? room.code.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12) : '';
+    if (!code) return jsonResponse({ error: 'Missing room code.' }, 400);
+    if (body.action === 'remove' || !room.started || room.finished || room.public !== true) {
+      this.rooms.delete(code);
+    } else {
+      this.rooms.set(code, {
+        code,
+        p1: typeof room.p1 === 'string' && room.p1 ? room.p1.slice(0, 20) : 'Player 1',
+        p2: typeof room.p2 === 'string' && room.p2 ? room.p2.slice(0, 20) : 'Player 2',
+        turn: Number.isFinite(Number(room.turn)) ? Math.max(0, Number(room.turn)) : 0,
+        phase: room.phase === 'battle' ? 'battle' : 'preview',
+        started: true,
+        finished: false,
+        spectators: Number.isFinite(Number(room.spectators)) ? Math.max(0, Number(room.spectators)) : 0,
+        startedAt: Number.isFinite(Number(room.startedAt)) ? Number(room.startedAt) : Date.now(),
+        updatedAt: Date.now(),
+      });
+    }
+    this.pruneRooms();
+    return jsonResponse({ ok: true });
   }
 
   async fetch(request) {
+    const url = new URL(request.url);
+    if (url.pathname === '/__rooms' && request.method === 'POST') {
+      return await this.handleRoomUpdate(request);
+    }
+    if (url.pathname === '/api/rooms' && request.method === 'GET') {
+      this.pruneRooms();
+      const rooms = [...this.rooms.values()]
+        .sort((a, b) => b.updatedAt - a.updatedAt)
+        .slice(0, 40)
+        .map(({ updatedAt: _updatedAt, started: _started, finished: _finished, ...room }) => room);
+      return jsonResponse({ rooms });
+    }
     const ws = acceptWebSocket(request);
     if (ws.error) return ws.error;
     const { client, server } = ws;
@@ -154,8 +204,28 @@ export class Matchmaker {
 }
 
 // ---------------------------------------------------------------------------
-// One battle room: two seats, one @pkmn/sim battle, WebSocket relay.
+// One battle room: two seats, one @pkmn/sim battle, WebSocket relay,
+// spectators, room chat and an optional per-player battle timer.
 // ---------------------------------------------------------------------------
+
+const MAX_SPECTATORS = 20;
+const MAX_CHAT = 120;
+const CHAT_COOLDOWN_MS = 400;
+
+function envMs(value, fallback) {
+  const n = Number(value);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : fallback;
+}
+
+function cleanChat(value) {
+  if (typeof value !== 'string') return '';
+  let out = '';
+  for (const ch of value) {
+    const code = ch.codePointAt(0) ?? 0;
+    out += code < 32 || code === 127 ? ' ' : ch;
+  }
+  return out.replace(/\s+/g, ' ').trim().slice(0, 300);
+}
 
 export class BattleRoom {
   constructor(ctx, env) {
@@ -163,14 +233,31 @@ export class BattleRoom {
     this.env = env;
     this.code = '';
     this.seats = { p1: null, p2: null };
+    this.spectators = new Map();
     this.streams = null;
     this.battleGen = 0;
     this.transcripts = { p1: '', p2: '' };
+    this.publicTranscript = '';
     this.battleNames = { p1: 'Player 1', p2: 'Player 2' };
     this.finished = false;
     this.result = null;
     this.rematchVotes = new Set();
     this.awaiting = { p1: false, p2: false };
+    this.chat = [];
+    this.chatSeq = 0;
+    this.turn = 0;
+    this.startedAt = null;
+    this.isPublic = false;
+    this.timerBaseMs = envMs(env?.TIMER_BASE_MS, 150000);
+    this.timerBonusMs = envMs(env?.TIMER_BONUS_MS, 15000);
+    this.timerMaxMs = Math.max(this.timerBaseMs, 300000);
+    this.timer = {
+      enabled: false,
+      bank: { p1: this.timerBaseMs, p2: this.timerBaseMs },
+      since: { p1: null, p2: null },
+      interval: null,
+      lastKey: '',
+    };
   }
 
   other(seat) {
@@ -187,15 +274,243 @@ export class BattleRoom {
     this.sendSeat('p2', payload);
   }
 
+  sendSpectators(payload) {
+    for (const spec of this.spectators.values()) sendJson(spec.ws, payload);
+  }
+
+  broadcastAll(payload) {
+    this.broadcast(payload);
+    this.sendSpectators(payload);
+  }
+
+  // --- room directory -------------------------------------------------------
+
+  directoryRoom() {
+    return {
+      code: this.code,
+      p1: this.battleNames.p1 || this.seats.p1?.name || 'Player 1',
+      p2: this.battleNames.p2 || this.seats.p2?.name || 'Player 2',
+      turn: this.turn,
+      phase: this.turn > 0 ? 'battle' : 'preview',
+      started: !!this.streams,
+      finished: this.finished,
+      public: this.isPublic,
+      spectators: this.spectators.size,
+      startedAt: this.startedAt ?? Date.now(),
+    };
+  }
+
+  async notifyDirectory(action) {
+    try {
+      const id = this.env.MATCH.idFromName('lobby');
+      await this.env.MATCH.get(id).fetch('https://directory.internal/__rooms', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ action, room: this.directoryRoom() }),
+      });
+    } catch {
+      /* the live-battles list is best-effort and never blocks the battle */
+    }
+  }
+
+  /** Keep directory updates alive after the current event handler returns. */
+  queueDirectory(action) {
+    const task = this.notifyDirectory(action);
+    if (this.ctx && typeof this.ctx.waitUntil === 'function') {
+      try {
+        this.ctx.waitUntil(task);
+        return;
+      } catch {
+        /* fall through */
+      }
+    }
+    void task;
+  }
+
+  spectatorCountPayload() {
+    return { type: 'spectators', count: this.spectators.size };
+  }
+
+  seatName(side) {
+    if (this.streams) return this.battleNames[side] || null;
+    return this.seats[side]?.name ?? null;
+  }
+
+  playersPayload() {
+    return {
+      type: 'players',
+      players: { p1: this.seatName('p1'), p2: this.seatName('p2') },
+    };
+  }
+
+  notifyWaitingSpectators() {
+    if (!this.spectators.size) return;
+    this.sendSpectators(this.playersPayload());
+    this.sendSpectators(this.spectatorCountPayload());
+  }
+
+  // --- timer ----------------------------------------------------------------
+
+  remainingFor(side, now = Date.now()) {
+    const since = this.timer.since[side];
+    const bank = this.timer.bank[side] - (since != null ? now - since : 0);
+    return Math.max(0, bank);
+  }
+
+  timerSnapshot(now = Date.now()) {
+    return {
+      type: 'timer',
+      enabled: this.timer.enabled,
+      remaining: {
+        p1: this.remainingFor('p1', now),
+        p2: this.remainingFor('p2', now),
+      },
+      running: {
+        p1: this.timer.since.p1 != null,
+        p2: this.timer.since.p2 != null,
+      },
+      baseMs: this.timerBaseMs,
+      bonusMs: this.timerBonusMs,
+    };
+  }
+
+  broadcastTimer(force = false) {
+    if (!this.timer.enabled) return;
+    const now = Date.now();
+    const snap = this.timerSnapshot(now);
+    const key = `${Math.ceil(snap.remaining.p1 / 1000)}:${Math.ceil(snap.remaining.p2 / 1000)}:${snap.running.p1}:${snap.running.p2}`;
+    if (!force && key === this.timer.lastKey) return;
+    this.timer.lastKey = key;
+    this.broadcastAll(snap);
+  }
+
+  timerSettle(side) {
+    const since = this.timer.since[side];
+    if (since == null) return;
+    this.timer.bank[side] = Math.max(0, this.timer.bank[side] - (Date.now() - since));
+    this.timer.since[side] = null;
+  }
+
+  timerStartSide(side) {
+    if (!this.timer.enabled || this.finished || !this.streams || !this.awaiting[side]) return;
+    if (this.timer.since[side] == null) this.timer.since[side] = Date.now();
+  }
+
+  resetTimer() {
+    if (this.timer.interval != null) {
+      clearInterval(this.timer.interval);
+      this.timer.interval = null;
+    }
+    this.timer.enabled = false;
+    this.timer.bank = { p1: this.timerBaseMs, p2: this.timerBaseMs };
+    this.timer.since = { p1: null, p2: null };
+    this.timer.lastKey = '';
+  }
+
+  stopTimer() {
+    if (this.timer.interval != null) {
+      clearInterval(this.timer.interval);
+      this.timer.interval = null;
+    }
+    this.timer.enabled = false;
+    this.timer.since = { p1: null, p2: null };
+  }
+
+  startTimer(ws) {
+    if (!this.streams || this.finished || this.timer.enabled) return;
+    let seat = null;
+    for (const s of ['p1', 'p2']) {
+      if (this.seats[s]?.ws === ws) seat = s;
+    }
+    if (!seat) return;
+    this.timer.enabled = true;
+    const now = Date.now();
+    for (const side of ['p1', 'p2']) {
+      if (this.awaiting[side]) this.timer.since[side] = now;
+    }
+    this.broadcastTimer(true);
+    if (this.timer.interval == null) {
+      this.timer.interval = setInterval(() => this.timerTick(), 250);
+    }
+  }
+
+  timerTick() {
+    if (!this.timer.enabled || this.finished) {
+      if (this.timer.interval != null) {
+        clearInterval(this.timer.interval);
+        this.timer.interval = null;
+      }
+      return;
+    }
+    const now = Date.now();
+    for (const side of ['p1', 'p2']) {
+      if (this.timer.since[side] != null && this.remainingFor(side, now) <= 0) {
+        this.forfeit(side, 'timeout');
+        return;
+      }
+    }
+    this.broadcastTimer();
+  }
+
+  // --- chat -----------------------------------------------------------------
+
+  handleChat(ws, msg) {
+    let sender = null;
+    for (const seat of ['p1', 'p2']) {
+      const seatInfo = this.seats[seat];
+      if (seatInfo?.ws === ws) {
+        sender = {
+          seat,
+          spectator: false,
+          name: this.streams ? this.battleNames[seat] : seatInfo.name,
+          holder: seatInfo,
+        };
+      }
+    }
+    if (!sender) {
+      for (const spec of this.spectators.values()) {
+        if (spec.ws === ws) {
+          sender = { seat: null, spectator: true, name: spec.name, holder: spec };
+          break;
+        }
+      }
+    }
+    if (!sender) return;
+    const message = cleanChat(msg.message);
+    if (!message) return;
+    const now = Date.now();
+    if (now - (sender.holder.lastChatAt ?? 0) < CHAT_COOLDOWN_MS) return;
+    sender.holder.lastChatAt = now;
+    const entry = {
+      id: ++this.chatSeq,
+      name: sender.name,
+      seat: sender.seat,
+      spectator: sender.spectator,
+      message,
+      ts: now,
+    };
+    this.chat.push(entry);
+    if (this.chat.length > MAX_CHAT) this.chat.splice(0, this.chat.length - MAX_CHAT);
+    this.broadcastAll({ type: 'chat', ...entry });
+  }
+
   resetRoom() {
     this.seats = { p1: null, p2: null };
     this.streams = null;
     this.battleGen++;
     this.transcripts = { p1: '', p2: '' };
+    this.publicTranscript = '';
     this.finished = false;
     this.result = null;
     this.rematchVotes.clear();
     this.awaiting = { p1: false, p2: false };
+    this.turn = 0;
+    this.startedAt = null;
+    this.isPublic = false;
+    this.spectatorOverSent = false;
+    this.stopTimer();
+    this.queueDirectory('remove');
+    this.notifyWaitingSpectators();
   }
 
   joinInfo(seat) {
@@ -204,6 +519,7 @@ export class BattleRoom {
     const opp = this.seats[oppSeat];
     return {
       type: 'joined',
+      spectating: false,
       code: this.code,
       seat,
       you: (this.streams ? this.battleNames[seat] : null) ?? self?.name ?? '',
@@ -215,10 +531,64 @@ export class BattleRoom {
       transcript: this.streams ? this.transcripts[seat] : '',
       awaiting: this.streams ? !!this.awaiting[seat] : false,
       rematchVotes: [...this.rematchVotes],
+      players: { p1: this.seatName('p1'), p2: this.seatName('p2') },
+      chat: this.chat,
+      spectators: this.spectators.size,
+      timer: this.timerSnapshot(),
     };
   }
 
+  spectatorJoinInfo(token) {
+    const spec = this.spectators.get(token);
+    return {
+      type: 'joined',
+      spectating: true,
+      code: this.code,
+      seat: null,
+      name: spec?.name ?? 'Spectator',
+      started: !!this.streams,
+      finished: this.finished,
+      result: this.result,
+      transcript: this.publicTranscript,
+      awaiting: false,
+      rematchVotes: [...this.rematchVotes],
+      players: { p1: this.seatName('p1'), p2: this.seatName('p2') },
+      chat: this.chat,
+      spectators: this.spectators.size,
+      timer: this.timerSnapshot(),
+    };
+  }
+
+  handleSpectatorJoin(ws, msg) {
+    const token = cleanToken(msg.token);
+    if (!token) {
+      sendJson(ws, { type: 'error', fatal: true, message: 'Invalid spectator token.' });
+      try { ws.close(4001, 'Invalid token'); } catch { /* ignore */ }
+      return;
+    }
+    const name = cleanName(msg.name);
+    const existing = this.spectators.get(token);
+    if (!existing && this.spectators.size >= MAX_SPECTATORS) {
+      sendJson(ws, { type: 'error', fatal: true, message: 'This room has too many spectators.' });
+      try { ws.close(4005, 'Too many spectators'); } catch { /* ignore */ }
+      return;
+    }
+    if (existing?.ws && existing.ws !== ws) {
+      const previous = existing.ws;
+      existing.ws = null;
+      try { previous.close(4003, 'Replaced'); } catch { /* ignore */ }
+    }
+    this.spectators.set(token, { ws, token, name, lastChatAt: existing?.lastChatAt ?? 0 });
+    sendJson(ws, this.spectatorJoinInfo(token));
+    this.broadcastAll(this.spectatorCountPayload());
+    if (this.streams && !this.finished) this.queueDirectory('upsert');
+  }
+
   handleJoin(ws, msg) {
+    if (msg.spectate === true) {
+      this.handleSpectatorJoin(ws, msg);
+      return;
+    }
     const token = cleanToken(msg.token);
     if (!token) {
       sendJson(ws, { type: 'error', fatal: true, message: 'Invalid player token.' });
@@ -226,6 +596,7 @@ export class BattleRoom {
       return;
     }
     const name = cleanName(msg.name);
+    if (msg.public === true) this.isPublic = true;
     const prepared = prepareTeam(msg.team);
     if (prepared.error) {
       sendJson(ws, { type: 'error', fatal: true, message: prepared.error });
@@ -255,6 +626,8 @@ export class BattleRoom {
         old.packed = prepared.packed;
       }
       sendJson(ws, this.joinInfo(seat));
+      if (this.streams && !this.finished) this.queueDirectory('upsert');
+      this.sendSpectators(this.playersPayload());
       const opp = this.seats[this.other(seat)];
       if (opp?.ws) {
         sendJson(opp.ws, { type: 'opponent-joined', name: old.name, reconnected: !!this.streams });
@@ -285,6 +658,7 @@ export class BattleRoom {
         connected: true,
       };
       sendJson(ws, this.joinInfo(seat));
+      this.sendSpectators(this.playersPayload());
       const opp = this.seats[oppSeat];
       if (opp?.ws) sendJson(opp.ws, { type: 'opponent-joined', name, reconnected: false });
     }
@@ -307,7 +681,12 @@ export class BattleRoom {
     this.result = null;
     this.rematchVotes.clear();
     this.transcripts = { p1: '', p2: '' };
+    this.publicTranscript = '';
     this.awaiting = { p1: false, p2: false };
+    this.turn = 0;
+    this.startedAt = Date.now();
+    this.spectatorOverSent = false;
+    this.resetTimer();
 
     let n1 = cleanName(p1.name);
     let n2 = cleanName(p2.name);
@@ -317,10 +696,12 @@ export class BattleRoom {
 
     try { oldStreams?.omniscient?.writeEnd?.(); } catch { /* ignore */ }
 
-    this.broadcast({ type: 'restart' });
+    this.broadcastAll({ type: 'restart' });
+    this.sendSpectators(this.playersPayload());
 
     const streams = BattleStreams.getPlayerStreams(new BattleStreams.BattleStream());
     this.streams = streams;
+    this.queueDirectory('upsert');
 
     for (const side of ['p1', 'p2']) {
       (async () => {
@@ -334,10 +715,24 @@ export class BattleRoom {
               if (line.startsWith('|request|')) {
                 try {
                   const req = JSON.parse(line.slice('|request|'.length));
+                  if (!req.wait && !req.teamPreview && !this.awaiting[side] && this.timer.enabled) {
+                    this.timer.bank[side] = Math.min(this.timerMaxMs, this.timer.bank[side] + this.timerBonusMs);
+                  }
                   this.awaiting[side] = !req.wait;
+                  if (this.awaiting[side]) this.timerStartSide(side);
+                  else this.timerSettle(side);
                 } catch { /* ignore */ }
               } else if (line.startsWith('|error|')) {
-                if (!this.finished) this.awaiting[side] = true;
+                if (!this.finished) {
+                  this.awaiting[side] = true;
+                  this.timerStartSide(side);
+                }
+              } else if (line.startsWith('|turn|')) {
+                const turn = Number(line.slice(6));
+                if (Number.isFinite(turn) && turn > 0) {
+                  this.turn = turn;
+                  if (side === 'p1') this.queueDirectory('upsert');
+                }
               } else if (line.startsWith('|win|')) {
                 ended.push(line.slice(5).trim());
               } else if (line === '|tie' || line.startsWith('|tie|')) {
@@ -356,10 +751,24 @@ export class BattleRoom {
               this.finished = true;
               this.result = { winnerSeat, reason };
               this.awaiting = { p1: false, p2: false };
+              this.stopTimer();
+              this.queueDirectory('remove');
             }
             if (seat?.ws) sendJson(seat.ws, { type: 'chunk', data: chunk });
+            if (side === 'p1') {
+              const publicChunk = chunk
+                .split('\n')
+                .filter((line) => !line.startsWith('|request|') && !line.startsWith('|error|') && !line.startsWith('|t:|'))
+                .join('\n');
+              this.publicTranscript += `${publicChunk}\n`;
+              if (this.spectators.size) this.sendSpectators({ type: 'chunk', data: publicChunk });
+            }
             if (this.finished && this.result && ended.length) {
               if (seat?.ws) sendJson(seat.ws, { type: 'over', result: this.result });
+              if (side === 'p1' && !this.spectatorOverSent) {
+                this.spectatorOverSent = true;
+                this.sendSpectators({ type: 'over', result: this.result });
+              }
             }
           }
         } catch (err) {
@@ -382,25 +791,40 @@ export class BattleRoom {
       console.error('Battle start error', err);
       this.finished = true;
       this.result = { winnerSeat: null, reason: 'error' };
-      this.broadcast({ type: 'error', message: 'The battle could not be started with those teams.' });
-      this.broadcast({ type: 'over', result: this.result });
+      this.stopTimer();
+      this.queueDirectory('remove');
+      this.broadcastAll({ type: 'error', message: 'The battle could not be started with those teams.' });
+      this.broadcastAll({ type: 'over', result: this.result });
     }
   }
 
-  forfeit(seat) {
+  forfeit(seat, reason = 'forfeit') {
     if (this.finished || !this.streams) return;
     const winnerSeat = this.other(seat);
     this.finished = true;
-    this.result = { winnerSeat, reason: 'forfeit', forfeitedBy: seat };
     this.awaiting = { p1: false, p2: false };
-    this.broadcast({ type: 'over', result: this.result });
+    this.stopTimer();
+    this.result =
+      reason === 'timeout'
+        ? { winnerSeat, reason: 'timeout', timedOutBy: seat }
+        : { winnerSeat, reason: 'forfeit', forfeitedBy: seat };
+    this.broadcastAll({ type: 'over', result: this.result });
     this.battleGen++;
+    this.queueDirectory('remove');
     try {
       this.streams.omniscient.writeEnd();
     } catch { /* ignore */ }
   }
 
   handleClose(ws) {
+    for (const [token, spec] of this.spectators) {
+      if (spec.ws === ws) {
+        this.spectators.delete(token);
+        this.broadcastAll(this.spectatorCountPayload());
+        if (this.streams && !this.finished) this.queueDirectory('upsert');
+        return;
+      }
+    }
     for (const side of ['p1', 'p2']) {
       const seat = this.seats[side];
       if (!seat || seat.ws !== ws) continue;
@@ -412,11 +836,16 @@ export class BattleRoom {
         // Waiting room: free the seat so someone else (or the same player) can join.
         this.seats[side] = null;
         if (opp?.ws) sendJson(opp.ws, { type: 'opponent-left' });
+        this.notifyWaitingSpectators();
       } else {
         if (opp?.ws) sendJson(opp.ws, { type: 'opponent-left' });
         const bothGone = !this.seats.p1?.ws && !this.seats.p2?.ws;
         if (bothGone && this.finished) {
           this.resetRoom();
+        } else if (bothGone && this.streams) {
+          // Nobody is connected: stop the clock and hide the room until someone returns.
+          this.stopTimer();
+          this.queueDirectory('remove');
         }
       }
     }
@@ -439,6 +868,8 @@ export class BattleRoom {
     }
     try {
       this.awaiting[seat] = false;
+      this.timerSettle(seat);
+      this.broadcastTimer(true);
       this.streams[seat].write(data);
     } catch {
       sendJson(ws, { type: 'error', message: 'Could not send that choice.' });
@@ -482,6 +913,12 @@ export class BattleRoom {
       case 'rematch':
         this.handleRematch(ws);
         break;
+      case 'chat':
+        this.handleChat(ws, msg);
+        break;
+      case 'timer':
+        this.startTimer(ws);
+        break;
       default:
         break;
     }
@@ -519,6 +956,12 @@ export default {
       if (!upgrade || upgrade.toLowerCase() !== 'websocket') {
         return jsonResponse({ error: 'Expected a WebSocket upgrade.' }, 426);
       }
+      const id = env.MATCH.idFromName('lobby');
+      return env.MATCH.get(id).fetch(request);
+    }
+
+    if (url.pathname === '/api/rooms') {
+      if (request.method !== 'GET') return jsonResponse({ error: 'Method not allowed.' }, 405);
       const id = env.MATCH.idFromName('lobby');
       return env.MATCH.get(id).fetch(request);
     }

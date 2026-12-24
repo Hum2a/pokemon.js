@@ -73,7 +73,7 @@ export interface LogLine {
   text: string;
 }
 
-export type BattleResultReason = 'battle' | 'tie' | 'forfeit' | 'error';
+export type BattleResultReason = 'battle' | 'tie' | 'forfeit' | 'error' | 'timeout';
 
 export interface BattleState {
   mySide: SideId | null;
@@ -88,6 +88,7 @@ export interface BattleState {
   finishedReason: BattleResultReason | null;
   winnerSeat: SideId | null;
   forfeitedBy: SideId | null;
+  timedOutBy: SideId | null;
   error: string | null;
   battleId: number;
 }
@@ -96,6 +97,39 @@ export interface OverResult {
   winnerSeat: SideId | null;
   reason?: string;
   forfeitedBy?: SideId | null;
+  timedOutBy?: SideId | null;
+}
+
+export interface ChatMessage {
+  id: number;
+  name: string;
+  seat: SideId | null;
+  spectator: boolean;
+  message: string;
+  ts: number;
+}
+
+export interface TimerState {
+  enabled: boolean;
+  remaining: { p1: number; p2: number };
+  running: { p1: boolean; p2: boolean };
+  baseMs: number;
+  bonusMs: number;
+}
+
+export const DEFAULT_TIMER_STATE: TimerState = {
+  enabled: false,
+  remaining: { p1: 0, p2: 0 },
+  running: { p1: false, p2: false },
+  baseMs: 150000,
+  bonusMs: 15000,
+};
+
+/** Formats a remaining timer bank as `m:ss` (rounds up so 0:00 only appears at expiry). */
+export function formatBattleTime(ms: number): string {
+  if (!Number.isFinite(ms) || ms <= 0) return '0:00';
+  const total = Math.ceil(ms / 1000);
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
 }
 
 export function initialBattleState(mySide: SideId | null = null, battleId = 0): BattleState {
@@ -115,6 +149,7 @@ export function initialBattleState(mySide: SideId | null = null, battleId = 0): 
     finishedReason: null,
     winnerSeat: null,
     forfeitedBy: null,
+    timedOutBy: null,
     error: null,
     battleId,
   };
@@ -328,7 +363,12 @@ function parseCondition(cond: string) {
 function who(st: BattleState, ident: string): string {
   const side = identSide(ident);
   const name = identName(ident);
-  return `${side === st.mySide ? 'You' : 'Foe'}: ${name}`;
+  if (st.mySide === side) return `You: ${name}`;
+  if (st.mySide === null) {
+    const owner = st.playerNames[side] || (side === 'p1' ? 'Player 1' : 'Player 2');
+    return `${owner}: ${name}`;
+  }
+  return `Foe: ${name}`;
 }
 
 function sideLabel(st: BattleState, side: SideId): string {
@@ -856,8 +896,26 @@ export function applyOver(prev: BattleState, result: OverResult): BattleState {
   if (reason === 'forfeit') {
     st.finishedReason = 'forfeit';
     st.forfeitedBy = result.forfeitedBy ?? null;
-    const text =
-      st.forfeitedBy === st.mySide ? 'You forfeited the battle.' : 'Your opponent forfeited the battle.';
+    let text = 'The battle ended by forfeit.';
+    if (st.mySide) {
+      text = st.forfeitedBy === st.mySide ? 'You forfeited the battle.' : 'Your opponent forfeited the battle.';
+    } else if (st.forfeitedBy) {
+      const whoLost =
+        st.playerNames[st.forfeitedBy] || (st.forfeitedBy === 'p1' ? 'Player 1' : 'Player 2');
+      text = `${whoLost} forfeited the battle.`;
+    }
+    addLog(st, 'win', text);
+  } else if (reason === 'timeout') {
+    st.finishedReason = 'timeout';
+    st.timedOutBy = result.timedOutBy ?? null;
+    let text = 'The battle ended because a trainer ran out of time.';
+    if (st.mySide) {
+      text = st.timedOutBy === st.mySide ? 'You ran out of time.' : 'Your opponent ran out of time.';
+    } else if (st.timedOutBy) {
+      const whoLost =
+        st.playerNames[st.timedOutBy] || (st.timedOutBy === 'p1' ? 'Player 1' : 'Player 2');
+      text = `${whoLost} ran out of time.`;
+    }
     addLog(st, 'win', text);
   } else if (reason === 'tie') {
     st.finishedReason = 'tie';
@@ -882,7 +940,12 @@ export type Outcome = 'win' | 'lose' | 'tie' | null;
 
 export function battleOutcome(st: BattleState): Outcome {
   if (!st.finished) return null;
+  if (st.mySide === null) {
+    // Spectators hear the victory jingle when there is a winner, otherwise the tie sting.
+    return st.winnerSeat == null ? 'tie' : 'win';
+  }
   if (st.finishedReason === 'forfeit') return st.forfeitedBy === st.mySide ? 'lose' : 'win';
+  if (st.finishedReason === 'timeout') return st.timedOutBy === st.mySide ? 'lose' : 'win';
   if (st.winnerSeat == null) return st.finishedReason === 'battle' || st.finishedReason === 'error' ? 'tie' : 'tie';
   return st.winnerSeat === st.mySide ? 'win' : 'lose';
 }

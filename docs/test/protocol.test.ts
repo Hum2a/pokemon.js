@@ -7,6 +7,8 @@ import {
   buildMoveChoice,
   buildSwitchChoice,
   buildTeamChoice,
+  DEFAULT_TIMER_STATE,
+  formatBattleTime,
   initialBattleState,
   notice,
   opponentOf,
@@ -910,6 +912,84 @@ describe('battle animation cues (parseBattleFx)', () => {
     expect(parseBattleFx('|move|')).toEqual([
       { kind: 'move', side: 'p1', targetSide: 'p1', move: '', moveType: undefined, category: undefined },
     ]);
+  });
+});
+
+describe('spectator transcripts, timeout results and the battle timer state', () => {
+  const spectator = applyChunk(
+    initialBattleState(null),
+    chunk(
+      '|player|p1|Ash|',
+      '|player|p2|Gary|',
+      '|switch|p1a: Lugia|Lugia, M|100/100',
+      '|switch|p2a: Magikarp|Magikarp, M|10/10',
+      '|turn|1',
+    ),
+  );
+
+  it('uses trainer names instead of You/Foe when there is no mySide', () => {
+    expect(spectator.mySide).toBeNull();
+    expect(spectator.log.map((l) => l.text)).toEqual(
+      expect.arrayContaining(['Ash: Lugia was sent out!', 'Gary: Magikarp was sent out!', 'Turn 1']),
+    );
+    expect(spectator.log.some((l) => l.text.startsWith('You:') || l.text.startsWith('Foe:'))).toBe(false);
+  });
+
+  it('handles timeout endings from player and spectator perspectives', () => {
+    const timed = applyOver(spectator, { winnerSeat: 'p1', reason: 'timeout', timedOutBy: 'p2' });
+    expect(timed).toMatchObject({
+      finished: true,
+      finishedReason: 'timeout',
+      winnerSeat: 'p1',
+      timedOutBy: 'p2',
+      forfeitedBy: null,
+    });
+    expect(timed.log.at(-1)?.text).toBe('Gary ran out of time.');
+    expect(battleOutcome(timed)).toBe('win');
+
+    const lost = applyOver({ ...spectator, mySide: 'p2' }, { winnerSeat: 'p1', reason: 'timeout', timedOutBy: 'p2' });
+    expect(lost.finishedReason).toBe('timeout');
+    expect(lost.log.at(-1)?.text).toBe('You ran out of time.');
+    expect(battleOutcome(lost)).toBe('lose');
+
+    const won = applyOver({ ...spectator, mySide: 'p1' }, { winnerSeat: 'p1', reason: 'timeout', timedOutBy: 'p2' });
+    expect(won.log.at(-1)?.text).toBe('Your opponent ran out of time.');
+    expect(battleOutcome(won)).toBe('win');
+
+    const unknown = applyOver(spectator, { winnerSeat: 'p1', reason: 'timeout' });
+    expect(unknown.log.at(-1)?.text).toBe('The battle ended because a trainer ran out of time.');
+  });
+
+  it('words forfeits for spectators without a seat', () => {
+    const ended = applyOver(spectator, { winnerSeat: 'p1', reason: 'forfeit', forfeitedBy: 'p2' });
+    expect(ended.finishedReason).toBe('forfeit');
+    expect(ended.log.at(-1)?.text).toBe('Gary forfeited the battle.');
+    expect(battleOutcome(ended)).toBe('win');
+    const tie = applyChunk(initialBattleState(null), '|tie');
+    expect(battleOutcome(tie)).toBe('tie');
+  });
+
+  it('formats timer banks as m:ss and rounds up remaining time', () => {
+    expect(DEFAULT_TIMER_STATE).toEqual({
+      enabled: false,
+      remaining: { p1: 0, p2: 0 },
+      running: { p1: false, p2: false },
+      baseMs: 150000,
+      bonusMs: 15000,
+    });
+    expect(formatBattleTime(150000)).toBe('2:30');
+    expect(formatBattleTime(149001)).toBe('2:30');
+    expect(formatBattleTime(149000)).toBe('2:29');
+    expect(formatBattleTime(61000)).toBe('1:01');
+    expect(formatBattleTime(999)).toBe('0:01');
+    expect(formatBattleTime(0)).toBe('0:00');
+    expect(formatBattleTime(-500)).toBe('0:00');
+    expect(formatBattleTime(Number.NaN)).toBe('0:00');
+  });
+
+  it('initializes timeout fields on fresh battle states', () => {
+    expect(initialBattleState(null)).toMatchObject({ finishedReason: null, timedOutBy: null });
+    expect(resetForRematch({ ...spectator, timedOutBy: 'p1', finished: true }).timedOutBy).toBeNull();
   });
 });
 

@@ -1,23 +1,50 @@
 import { getMove, getPokemon } from '@hum2a/pokemon.js';
-import { RefreshCw, Sparkles, Swords, TriangleExclamationPoint, Trophy, X } from 'lucide-react';
+import {
+  Check,
+  Clock,
+  Copy,
+  RefreshCw,
+  Send,
+  Sparkles,
+  Swords,
+  TriangleExclamationPoint,
+  Trophy,
+  X,
+} from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Sprite, TypeBadge } from '../components/ui';
+import { copyText } from '../teambuilder/model';
 import {
   battleOutcome,
   buildMoveChoice,
   buildSwitchChoice,
   buildTeamChoice,
+  DEFAULT_TIMER_STATE,
+  formatBattleTime,
   type BattleFxEvent,
   type BattleFxKind,
   type BattleMon,
   type BattleState,
+  type ChatMessage,
   type LogKind,
   type SideId,
+  type TimerState,
 } from './protocol';
 
 export interface BattleViewProps {
   state: BattleState;
-  seat: SideId;
+  seat: SideId | null;
+  /** Watching without taking a seat: both teams are shown, no controls. */
+  spectating?: boolean;
+  /** Known trainer names from the room (useful before the transcript arrives). */
+  players?: Partial<Record<SideId, string | null>>;
+  /** Room chat history. */
+  chat?: ChatMessage[];
+  chatConnected?: boolean;
+  onChat?: (message: string) => void;
+  /** Server-synced battle timer state. */
+  timer?: TimerState;
+  onStartTimer?: () => void;
   oppConnected: boolean;
   rematchVotes: SideId[];
   /** Cosmetic battle animations (sprites, move banners, hit shakes). */
@@ -539,6 +566,13 @@ function MoveButton({
 export function BattleView({
   state,
   seat,
+  spectating = false,
+  players = {},
+  chat = [],
+  chatConnected = false,
+  onChat,
+  timer = DEFAULT_TIMER_STATE,
+  onStartTimer,
   oppConnected,
   rematchVotes,
   animations,
@@ -549,24 +583,45 @@ export function BattleView({
   onLobby,
 }: BattleViewProps) {
   const { banner, sideFx } = useBattleFx(fxQueue, animations, state.battleId);
-  const mySide = (state.mySide ?? seat) as SideId;
+  const mySide: SideId = state.mySide ?? seat ?? 'p1';
   const foeSide: SideId = mySide === 'p1' ? 'p2' : 'p1';
+  const sideName = (side: SideId): string =>
+    state.playerNames[side] ||
+    state.sides[side].name ||
+    players[side] ||
+    (side === 'p1' ? 'Player 1' : 'Player 2');
   const myMons = state.sides[mySide].mons;
   const foeMons = state.sides[foeSide].mons;
   const myActive = myMons.find((m) => m.active) ?? myMons.find((m) => !m.fainted) ?? myMons[0];
   const foeActive = foeMons.find((m) => m.active);
-  const opponentName = state.playerNames[foeSide] || state.sides[foeSide].name || 'opponent';
+  const opponentName = sideName(foeSide);
   const outcome = battleOutcome(state);
 
   const [sent, setSent] = useState<{ battleId: number; nonce: number } | null>(null);
   const [teraNonce, setTeraNonce] = useState<number | null>(null);
   const [switchNonce, setSwitchNonce] = useState<number | null>(null);
+  const [copiedLog, setCopiedLog] = useState(false);
+  const [chatText, setChatText] = useState('');
   const logRef = useRef<HTMLDivElement>(null);
+  const chatBoxRef = useRef<HTMLDivElement>(null);
+  const copyTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     const el = logRef.current;
     if (el) el.scrollTop = el.scrollHeight;
   }, [state.log.length, state.battleId]);
+
+  useEffect(() => {
+    const el = chatBoxRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [chat.length]);
+
+  useEffect(
+    () => () => {
+      if (copyTimerRef.current != null) window.clearTimeout(copyTimerRef.current);
+    },
+    [],
+  );
 
   const request = state.request;
   const awaiting =
@@ -586,17 +641,88 @@ export function BattleView({
     choose(buildTeamChoice(leadIndex, myMons.length));
   };
 
+  // Showdown-style keyboard shortcuts: 1–4 picks a move, 1–6 picks a lead/switch,
+  // T toggles Terastallize and S opens the switch panel. Ignored while typing.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (spectating || state.finished || !request || awaiting || e.repeat) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('input, textarea, select, [contenteditable="true"]')) return;
+      if (request.teamPreview) {
+        const idx = '123456'.indexOf(e.key);
+        if (idx >= 0 && myMons[idx]) {
+          e.preventDefault();
+          chooseLead(idx);
+        }
+        return;
+      }
+      if (request.forceSwitch?.[0]) {
+        const idx = '123456'.indexOf(e.key);
+        const mon = idx >= 0 ? myMons[idx] : undefined;
+        if (mon && !mon.fainted && !mon.active) {
+          e.preventDefault();
+          choose(buildSwitchChoice(idx));
+        }
+        return;
+      }
+      if (!activeReq) return;
+      if (e.key.toLowerCase() === 't' && canTera) {
+        e.preventDefault();
+        setTeraNonce(teraOn ? null : state.requestNonce);
+        return;
+      }
+      if (e.key.toLowerCase() === 's' && !activeReq.trapped) {
+        e.preventDefault();
+        setSwitchNonce(switchOpen ? null : state.requestNonce);
+        return;
+      }
+      const idx = '1234'.indexOf(e.key);
+      const move = idx >= 0 ? activeReq.moves[idx] : undefined;
+      if (move && !move.disabled) {
+        e.preventDefault();
+        choose(buildMoveChoice(idx, teraOn));
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
+  const copyLog = async () => {
+    const text = [
+      `pokemon.js battle — ${sideName('p1')} vs ${sideName('p2')}`,
+      state.turn ? `Turn ${state.turn}` : 'Team preview',
+      '',
+      ...state.log.map((entry) => entry.text),
+    ].join('\n');
+    if (await copyText(text)) {
+      setCopiedLog(true);
+      if (copyTimerRef.current != null) window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = window.setTimeout(() => setCopiedLog(false), 1600);
+    }
+  };
+
   let controls: React.ReactNode;
   if (outcome) {
     const winnerName =
       state.winnerSeat === 'p1'
-        ? state.playerNames.p1 || state.sides.p1.name
+        ? sideName('p1')
         : state.winnerSeat === 'p2'
-          ? state.playerNames.p2 || state.sides.p2.name
+          ? sideName('p2')
           : '';
     let detail = '';
     if (state.finishedReason === 'forfeit') {
-      detail = state.forfeitedBy === mySide ? 'You forfeited the battle.' : `${opponentName} forfeited the battle.`;
+      if (spectating) {
+        detail = state.forfeitedBy ? `${sideName(state.forfeitedBy)} forfeited the battle.` : 'The battle ended by forfeit.';
+      } else {
+        detail = state.forfeitedBy === mySide ? 'You forfeited the battle.' : `${opponentName} forfeited the battle.`;
+      }
+    } else if (state.finishedReason === 'timeout') {
+      if (spectating) {
+        detail = state.timedOutBy ? `${sideName(state.timedOutBy)} ran out of time.` : 'A trainer ran out of time.';
+      } else {
+        detail = state.timedOutBy === mySide ? 'You ran out of time.' : `${opponentName} ran out of time.`;
+      }
     } else if (state.finishedReason === 'tie') {
       detail = 'Both trainers are still standing.';
     } else if (state.finishedReason === 'error') {
@@ -604,8 +730,14 @@ export function BattleView({
     } else if (winnerName) {
       detail = `${winnerName} wins the battle!`;
     }
-    const youVoted = rematchVotes.includes(seat);
-    const oppVoted = rematchVotes.includes(foeSide);
+    const youVoted = !spectating && rematchVotes.includes(seat as SideId);
+    const oppVoted = !spectating && seat != null && rematchVotes.includes(seat === 'p1' ? 'p2' : 'p1');
+    const title =
+      spectating && battleOutcome(state) === 'tie'
+        ? 'It’s a tie!'
+        : spectating && winnerName
+          ? `${winnerName} wins!`
+          : resultTitle(outcome);
     controls = (
       <div className="flex flex-col items-center gap-3 py-2 text-center">
         <div
@@ -616,21 +748,23 @@ export function BattleView({
           {outcome === 'win' ? <Trophy size={30} /> : outcome === 'lose' ? <X size={30} /> : <Swords size={30} />}
         </div>
         <div>
-          <h3 className="text-3xl font-black">{resultTitle(outcome)}</h3>
+          <h3 className="text-3xl font-black">{title}</h3>
           <p className="mt-1 text-sm font-semibold text-ink/60">{detail}</p>
         </div>
         <div className="flex flex-wrap justify-center gap-2">
-          <button
-            type="button"
-            className="btn bg-gold"
-            onClick={onRematch}
-            disabled={youVoted}
-            title={youVoted ? 'Waiting for your opponent to accept' : undefined}
-          >
-            <RefreshCw size={16} />
-            {youVoted ? 'Rematch sent' : oppVoted ? 'Accept rematch' : 'Rematch'}
-          </button>
-          <button type="button" className="btn bg-white" onClick={onLobby}>
+          {!spectating && (
+            <button
+              type="button"
+              className="btn bg-gold"
+              onClick={onRematch}
+              disabled={youVoted}
+              title={youVoted ? 'Waiting for your opponent to accept' : undefined}
+            >
+              <RefreshCw size={16} />
+              {youVoted ? 'Rematch sent' : oppVoted ? 'Accept rematch' : 'Rematch'}
+            </button>
+          )}
+          <button type="button" className={spectating ? 'btn bg-gold' : 'btn bg-white'} onClick={onLobby}>
             Back to lobby
           </button>
         </div>
@@ -642,12 +776,27 @@ export function BattleView({
         )}
       </div>
     );
+  } else if (spectating) {
+    controls = (
+      <div className="flex flex-col items-center gap-2 py-5 text-center">
+        <div className="flex items-center gap-2 rounded-xl border-2 border-ink bg-gold px-3 py-1 font-pixel text-[9px]">
+          <Swords size={14} /> WATCHING LIVE
+        </div>
+        <h3 className="text-xl font-black">
+          {state.turn ? `Turn ${state.turn} in progress` : 'Team preview in progress'}
+        </h3>
+        <p className="max-w-sm text-sm font-medium text-ink/55">
+          You’re watching {sideName('p1')} vs {sideName('p2')}. The field and battle log update live for both trainers —
+          chat with the room below.
+        </p>
+      </div>
+    );
   } else if (request?.teamPreview) {
     controls = (
       <div>
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
           <h3 className="font-pixel text-[10px]">CHOOSE YOUR LEAD</h3>
-          <span className="text-[11px] font-bold text-ink/50">Team preview · pick who goes out first</span>
+          <span className="text-[11px] font-bold text-ink/50">Team preview · pick who goes out first · keys 1–6</span>
         </div>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
           {myMons.map((mon, i) => {
@@ -692,7 +841,9 @@ export function BattleView({
       <div>
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
           <h3 className="font-pixel text-[10px]">CHOOSE YOUR NEXT POKéMON</h3>
-          <span className="text-[11px] font-bold text-ink/50">{myMons.filter((m) => !m.fainted).length} still able to battle</span>
+          <span className="text-[11px] font-bold text-ink/50">
+            {myMons.filter((m) => !m.fainted).length} still able to battle · keys 1–6
+          </span>
         </div>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
           {myMons.map((mon, i) => {
@@ -844,6 +995,12 @@ export function BattleView({
             Waiting for {opponentName} to choose…
           </p>
         )}
+        {!awaiting && (
+          <p className="mt-2 text-center text-[10px] font-semibold text-ink/35">
+            Keys: 1–{activeReq.moves.length} moves{canTera ? ' · T Tera' : ''}
+            {!activeReq.trapped ? ' · S switch' : ''}
+          </p>
+        )}
       </div>
     );
   } else {
@@ -866,7 +1023,7 @@ export function BattleView({
 
   return (
     <div className="space-y-4">
-      {!oppConnected && !state.finished && (
+      {!spectating && !oppConnected && !state.finished && (
         <div className="flex items-start gap-2 rounded-2xl border-[3px] border-ink bg-gold px-3 py-2 text-sm font-bold">
           <TriangleExclamationPoint size={17} className="mt-0.5 shrink-0 text-dex" />
           {opponentName} disconnected. Waiting for them to reconnect — their seat is being held.
@@ -894,7 +1051,13 @@ export function BattleView({
                       side={foeSide}
                       mySide={mySide}
                       animations={animations}
-                      placeholder={oppConnected ? 'Waiting for opponent’s lead…' : 'Opponent is away…'}
+                      placeholder={
+                        spectating
+                          ? `Waiting for ${sideName(foeSide)}’s lead…`
+                          : oppConnected
+                            ? 'Waiting for opponent’s lead…'
+                            : 'Opponent is away…'
+                      }
                     />
                   </div>
                   <MonSprite
@@ -919,51 +1082,97 @@ export function BattleView({
                       side={mySide}
                       mySide={mySide}
                       animations={animations}
-                      placeholder="Choose your lead below…"
+                      placeholder={spectating ? `Waiting for ${sideName(mySide)}’s lead…` : 'Choose your lead below…'}
                     />
                   </div>
                 </div>
               </div>
             </div>
             <div className="space-y-2 bg-white p-3">
-              <BenchRow label="Your team" mons={myMons} />
-              <BenchRow label="Foe’s team" mons={foeMons} />
+              <BenchRow label={spectating ? `${sideName(mySide)}’s team` : 'Your team'} mons={myMons} />
+              <BenchRow label={spectating ? `${sideName(foeSide)}’s team` : 'Foe’s team'} mons={foeMons} />
             </div>
           </div>
 
           {/* controls */}
           <div className="card p-4 sm:p-5">
-            <div className="mb-3 flex items-center justify-between gap-2">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
               <span className="font-pixel text-[9px] text-ink/45">
-                {outcome ? 'RESULT' : 'BATTLE'}
+                {outcome ? 'RESULT' : spectating ? 'SPECTATING' : 'BATTLE'}
               </span>
-              {!outcome && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (window.confirm('Forfeit this battle?')) onForfeit();
-                  }}
-                  className="cursor-pointer rounded-lg border-2 border-ink bg-white px-2 py-0.5 text-[11px] font-bold text-dex transition hover:bg-dex hover:text-white"
-                >
-                  Forfeit
-                </button>
-              )}
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                {timer.enabled && !state.finished && (
+                  <div
+                    className="flex items-center gap-1 rounded-lg border-2 border-ink bg-white px-2 py-1 font-mono text-[11px] font-bold"
+                    aria-label="Battle timer"
+                  >
+                    <Clock size={13} className="shrink-0 text-dex" />
+                    <span className={timer.running[mySide] ? 'text-dex' : 'text-ink/55'}>
+                      <span className="mr-1 max-w-[64px] truncate align-bottom font-sans text-[9px] font-extrabold tracking-wide text-ink/45 uppercase">
+                        {spectating ? sideName(mySide) : 'You'}
+                      </span>
+                      {formatBattleTime(timer.remaining[mySide])}
+                    </span>
+                    <span className="text-ink/25">·</span>
+                    <span className={timer.running[foeSide] ? 'text-dex' : 'text-ink/55'}>
+                      <span className="mr-1 max-w-[64px] truncate align-bottom font-sans text-[9px] font-extrabold tracking-wide text-ink/45 uppercase">
+                        {spectating ? sideName(foeSide) : 'Foe'}
+                      </span>
+                      {formatBattleTime(timer.remaining[foeSide])}
+                    </span>
+                  </div>
+                )}
+                {!outcome && !spectating && onStartTimer && !timer.enabled && (
+                  <button
+                    type="button"
+                    onClick={onStartTimer}
+                    title={`Start the battle timer: ${formatBattleTime(timer.baseMs)} each, +${Math.round(
+                      timer.bonusMs / 1000,
+                    )}s per decision. It cannot be stopped once started.`}
+                    className="flex cursor-pointer items-center gap-1 rounded-lg border-2 border-ink bg-white px-2 py-0.5 text-[11px] font-bold text-ink transition hover:bg-gold"
+                  >
+                    <Clock size={13} /> Start timer
+                  </button>
+                )}
+                {!outcome && !spectating && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (window.confirm('Forfeit this battle?')) onForfeit();
+                    }}
+                    className="cursor-pointer rounded-lg border-2 border-ink bg-white px-2 py-0.5 text-[11px] font-bold text-dex transition hover:bg-dex hover:text-white"
+                  >
+                    Forfeit
+                  </button>
+                )}
+              </div>
             </div>
             {controls}
           </div>
         </div>
 
-        {/* log */}
+        {/* log + room chat */}
         <div className="card min-w-0 overflow-hidden lg:sticky lg:top-20">
-          <div className="flex items-center justify-between border-b-[3px] border-ink bg-ink px-3 py-2 text-white">
+          <div className="flex items-center justify-between gap-2 border-b-[3px] border-ink bg-ink px-3 py-2 text-white">
             <span className="font-pixel text-[9px] text-gold">BATTLE LOG</span>
-            <span className="text-[11px] font-bold text-white/55">
-              {state.turn ? `Turn ${state.turn}` : 'Team preview'}
-            </span>
+            <div className="flex items-center gap-2">
+              <span className="text-[11px] font-bold text-white/55">
+                {state.turn ? `Turn ${state.turn}` : 'Team preview'}
+              </span>
+              <button
+                type="button"
+                onClick={copyLog}
+                aria-label="Copy battle log"
+                title={copiedLog ? 'Battle log copied' : 'Copy battle log'}
+                className="grid size-6 cursor-pointer place-items-center rounded-md border-2 border-white/25 bg-white/10 text-white transition hover:bg-gold hover:text-ink"
+              >
+                {copiedLog ? <Check size={12} /> : <Copy size={12} />}
+              </button>
+            </div>
           </div>
           <div
             ref={logRef}
-            className="scanlines h-[260px] overflow-y-auto overscroll-contain bg-screen p-3 font-mono text-[12px] leading-relaxed lg:h-[430px]"
+            className="scanlines h-[260px] overflow-y-auto overscroll-contain bg-screen p-3 font-mono text-[12px] leading-relaxed lg:h-[340px]"
             aria-label="Battle log"
           >
             {state.log.length === 0 && <p className="text-ink/50">The battle log appears here.</p>}
@@ -972,6 +1181,68 @@ export function BattleView({
                 {entry.text}
               </p>
             ))}
+          </div>
+          <div className="border-t-[3px] border-ink bg-cream/70">
+            <div className="flex items-center justify-between gap-2 px-3 pt-2">
+              <span className="font-pixel text-[8px] text-ink/50">ROOM CHAT</span>
+              <span className="text-[10px] font-semibold text-ink/40">
+                {spectating ? 'Spectator chat' : 'Players and spectators'}
+              </span>
+            </div>
+            <div
+              ref={chatBoxRef}
+              className="h-[104px] space-y-1 overflow-y-auto overscroll-contain px-3 py-1.5 text-[11px] leading-snug"
+              aria-label="Room chat messages"
+              aria-live="polite"
+            >
+              {chat.length === 0 && <p className="text-ink/40">No messages yet. Say hello!</p>}
+              {chat.map((entry) => (
+                <p key={entry.id} className="break-words">
+                  <span
+                    className={`font-extrabold ${
+                      entry.spectator
+                        ? 'text-[#6d28d9]'
+                        : !spectating && entry.seat === mySide
+                          ? 'text-dex'
+                          : 'text-[#1d6b2c]'
+                    }`}
+                  >
+                    {entry.name}
+                    {entry.spectator ? ' (spec)' : ''}:
+                  </span>{' '}
+                  <span className="font-medium text-ink/80">{entry.message}</span>
+                </p>
+              ))}
+            </div>
+            <form
+              className="flex gap-1.5 border-t-2 border-ink/10 p-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const text = chatText.trim();
+                if (!text || !onChat) return;
+                onChat(text);
+                setChatText('');
+              }}
+            >
+              <input
+                value={chatText}
+                onChange={(e) => setChatText(e.target.value)}
+                maxLength={300}
+                disabled={!chatConnected || !onChat}
+                placeholder={chatConnected ? 'Message the room…' : 'Reconnecting…'}
+                aria-label="Chat message"
+                className="input min-w-0 flex-1 py-1 text-xs"
+                autoComplete="off"
+              />
+              <button
+                type="submit"
+                disabled={!chatConnected || !chatText.trim() || !onChat}
+                className="btn shrink-0 bg-gold px-2.5 py-1 text-xs text-ink disabled:cursor-not-allowed disabled:opacity-40"
+                aria-label="Send chat message"
+              >
+                <Send size={13} />
+              </button>
+            </form>
           </div>
         </div>
       </div>

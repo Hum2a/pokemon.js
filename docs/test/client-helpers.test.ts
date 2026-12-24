@@ -6,6 +6,7 @@ import {
   clampMusicVolume,
   DEFAULT_MUSIC_SETTINGS,
   getBattleToken,
+  getSpectatorToken,
   makeRoomCode,
   pendingKey,
   readAnimationsEnabled,
@@ -138,6 +139,14 @@ describe('room codes and pending joins', () => {
     savePending('ABC123', join);
     expect(sessionStore.getItem(pendingKey('ABC123'))).toBeTruthy();
     expect(readPending('ABC123')).toEqual({ token: 'test-token-123', name: 'Ash', team: 'Pikachu\n- Thunderbolt' });
+    expect(readPending('ABC123')?.public).toBeUndefined();
+    savePending('PUB123', { token: 'test-token-123', name: 'Ash', team: 'Pikachu\n- Thunderbolt', public: true });
+    expect(readPending('PUB123')).toEqual({
+      token: 'test-token-123',
+      name: 'Ash',
+      team: 'Pikachu\n- Thunderbolt',
+      public: true,
+    });
     expect(readPending('OTHER')).toBeNull();
     clearPending('ABC123');
     expect(readPending('ABC123')).toBeNull();
@@ -174,6 +183,46 @@ describe('room codes and pending joins', () => {
     expect(second).toMatch(/^[A-Za-z0-9_-]{8,80}$/);
     expect(second).not.toBe('not valid!!');
     expect(sessionStore.getItem('pokemonjs.battle.token')).toBe(second);
+  });
+
+  it('keeps a stable spectator token separate from player tokens', () => {
+    const token = getSpectatorToken();
+    expect(token).toMatch(/^spec-[A-Za-z0-9_-]{8,80}$/);
+    expect(token.length).toBeLessThanOrEqual(80);
+    expect(token).not.toBe(getBattleToken());
+    expect(getSpectatorToken()).toBe(token);
+    expect(sessionStore.getItem('pokemonjs.battle.spectatorToken')).toBe(token);
+
+    sessionStore.setItem('pokemonjs.battle.spectatorToken', 'bad token');
+    const replaced = getSpectatorToken();
+    expect(replaced).toMatch(/^spec-[A-Za-z0-9_-]{8,80}$/);
+    expect(replaced).not.toBe('bad token');
+  });
+
+  it('saves and reads spectator pending joins without a team', () => {
+    savePending('WATCH1', { token: 'spec-valid-token-123', name: 'Watcher', team: '', spectate: true });
+    expect(readPending('WATCH1')).toEqual({
+      token: 'spec-valid-token-123',
+      name: 'Watcher',
+      team: '',
+      spectate: true,
+    });
+    sessionStore.setItem(
+      pendingKey('WATCH2'),
+      JSON.stringify({ token: 'spec-valid-token-123', name: '', spectate: true }),
+    );
+    expect(readPending('WATCH2')).toEqual({
+      token: 'spec-valid-token-123',
+      name: 'Trainer',
+      team: '',
+      spectate: true,
+    });
+    // Non-spectator joins still require a team.
+    sessionStore.setItem(
+      pendingKey('WATCH3'),
+      JSON.stringify({ token: 'valid-token-123', name: 'Ash', team: '', spectate: false }),
+    );
+    expect(readPending('WATCH3')).toBeNull();
   });
 
   it('stores the trainer name in localStorage with safe defaults', () => {
@@ -287,5 +336,6 @@ describe('room codes and pending joins', () => {
     expect(readMusicSettings()).toEqual(DEFAULT_MUSIC_SETTINGS);
     expect(() => saveMusicSettings({ enabled: false, volume: 0.2, trackId: 'chip-rival' })).not.toThrow();
     expect(getBattleToken()).toMatch(/^[A-Za-z0-9_-]{8,80}$/);
+    expect(getSpectatorToken()).toMatch(/^spec-[A-Za-z0-9_-]{8,80}$/);
   });
 });

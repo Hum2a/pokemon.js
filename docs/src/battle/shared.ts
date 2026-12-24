@@ -13,6 +13,10 @@ export interface PendingJoin {
   token: string;
   name: string;
   team: string;
+  /** True when watching the room without taking a seat. */
+  spectate?: boolean;
+  /** True for matchmade rooms: they appear in the public live-battles list. */
+  public?: boolean;
 }
 
 const ROOM_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -56,6 +60,34 @@ export function getBattleToken(): string {
     /* ignore */
   }
   return token;
+}
+
+/** Stable per-tab token for watching a room without taking a seat. */
+export function getSpectatorToken(): string {
+  try {
+    const existing = sessionStorage.getItem('pokemonjs.battle.spectatorToken');
+    if (existing && existing.startsWith('spec-') && TOKEN_RE.test(existing)) return existing;
+  } catch {
+    /* ignore */
+  }
+  let token = '';
+  try {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+      token = crypto.randomUUID();
+    }
+  } catch {
+    /* ignore */
+  }
+  if (!TOKEN_RE.test(token)) {
+    token = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+  }
+  const out = `spec-${token}`.slice(0, 80);
+  try {
+    sessionStorage.setItem('pokemonjs.battle.spectatorToken', out);
+  } catch {
+    /* ignore */
+  }
+  return out;
 }
 
 export function readBattleName(): string {
@@ -173,9 +205,18 @@ export function readPending(code: string): PendingJoin | null {
   try {
     const raw = JSON.parse(sessionStorage.getItem(pendingKey(code)) ?? 'null') as Partial<PendingJoin> | null;
     if (!raw || typeof raw.token !== 'string' || !TOKEN_RE.test(raw.token)) return null;
-    if (typeof raw.team !== 'string' || !raw.team.trim()) return null;
     const name = typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim().slice(0, 20) : 'Trainer';
-    return { token: raw.token, name, team: raw.team };
+    if (raw.spectate === true) {
+      const team = typeof raw.team === 'string' ? raw.team : '';
+      return { token: raw.token, name, team, spectate: true };
+    }
+    if (typeof raw.team !== 'string' || !raw.team.trim()) return null;
+    return {
+      token: raw.token,
+      name,
+      team: raw.team,
+      ...(raw.public === true ? { public: true } : {}),
+    };
   } catch {
     return null;
   }
