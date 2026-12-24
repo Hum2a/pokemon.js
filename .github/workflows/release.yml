@@ -150,7 +150,7 @@ jobs:
             echo "::error::origin/main moved during this run (${base}). Refusing to push a release that is not based on current main."
             exit 1
           fi
-          echo "resume=${resume} dry_run=${{ inputs.dry_run }}"
+          echo "dry_run=${{ inputs.dry_run }}"
 
       - name: Push version commit and tag
         if: ${{ !inputs.dry_run }}
