@@ -34,7 +34,7 @@ The bundle-size badge is the tree-shaken `import { pikachu }` path (about 6 KB m
 npm install @hum2a/pokemon.js
 ```
 
-Node 18 or newer. The package is `@hum2a/pokemon.js` ([npm](https://www.npmjs.com/package/@hum2a/pokemon.js)). It has not been published yet; the version in this repo is `0.1.0`.
+Node 18 or newer. The package is `@hum2a/pokemon.js` ([npm](https://www.npmjs.com/package/@hum2a/pokemon.js)), published on npm with `0.1.0` as the latest version.
 
 ## Quick start
 

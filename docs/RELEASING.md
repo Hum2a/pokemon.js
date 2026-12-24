@@ -15,7 +15,7 @@ Publishing is on demand from [`.github/workflows/release.yml`](../.github/workfl
 
 A normal push to `main` still runs **Deploy docs**, which builds `docs/` and deploys the Worker. The release job pushes with the default `GITHUB_TOKEN`, and that push does not trigger other workflows, so a release does not by itself deploy the docs. Pull-request CI does not publish.
 
-`0.1.0` is in the tree and has never been published. The first workflow run bumps past it (a `patch` run publishes `0.1.1`). To put `0.1.0` itself on npm, publish that version once from a machine before using the workflow, as in the setup below.
+`0.1.0` is already published on npm (alongside the earlier `0.0.0-stage`), and no git tag or GitHub Release was created for it. The next workflow run bumps past it (a `patch` run publishes `0.1.1`). The one-time setup below is kept for reference.
 
 GitHub Release notes are generated from commits since the previous tag. Changeset files are not consumed by any workflow, and a pull request does not need one.
 
