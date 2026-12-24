@@ -113,7 +113,16 @@ Suggested rule for `main` (Settings → Branches → Add branch ruleset, or a cl
 - Require status checks to pass: **`check`**, **`package (Node 18)`**, **`package (Node 20)`**, **`package (Node 22)`**. Those are the CI jobs. Do not require **Deploy docs** or **Release**. Release is `workflow_dispatch` only, and Deploy docs runs on `main`, so requiring either on pull requests blocks every merge.
 - The release workflow pushes the version commit straight to `main`. A rule that forbids pushes from Actions will fail that step. See the workflow-permissions section above.
 
-Current status (2026-12-24): this repository is under the personal account `Hum2a`, where GitHub does not allow listing the GitHub Actions integration as a ruleset bypass actor. A ruleset named **Protect main history** is active for branch deletion and non-fast-forward pushes only; requiring PRs/status checks on `main` needs an organization-owned repository (or a bypass PAT for the release workflow).
+Current status (2026-12-24): this repository is under the personal account `Hum2a`, where GitHub does not allow listing the GitHub Actions integration as a ruleset bypass actor. A ruleset named **Protect main history** is active for branch deletion and non-fast-forward pushes only.
+
+### Enabling the PR + status-check ruleset
+
+Pick one of these paths:
+
+1. **Organization move (no extra token).** Transfer the repo to an organization, add a `main` ruleset requiring a pull request and the four CI checks above, and list the **GitHub Actions** integration as a bypass actor so the Release workflow can still push its version commit.
+2. **Bypass PAT (`RELEASE_TOKEN`).** Create a fine-grained personal access token for the repository owner with **Contents: Read and write** and **Metadata: Read**, with an expiry you are willing to rotate. Store it as the Actions secret `RELEASE_TOKEN` (Settings → Secrets and variables → Actions). `release.yml` checks out with `secrets.RELEASE_TOKEN || github.token`, so the version commit/tag push uses that admin identity. Then add the `main` ruleset requiring a pull request and the four CI checks, with **Repository admin** as the bypass actor (administrators can always bypass, while normal pushes by other actors need a PR and green CI). The PAT can push the release commit and tag; retirement/rotation is manual when the token expires.
+
+After either path, run **Release** with `dry_run: false` only when ready to publish, and confirm the version commit and tag land on `main`.
 
 ## Showdown data
 

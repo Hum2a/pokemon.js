@@ -54,6 +54,9 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          # Optional bypass PAT for protected main (see docs/RELEASING.md).
+          # Falls back to GITHUB_TOKEN when RELEASE_TOKEN is not set.
+          token: ${{ secrets.RELEASE_TOKEN || github.token }}
 
       - uses: actions/setup-node@v4
         with:
