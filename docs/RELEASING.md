@@ -55,6 +55,8 @@ Provenance is requested with `NPM_CONFIG_PROVENANCE=true`. On a trusted publish,
 
 The npm CLI equivalent (`npm trust github @hum2a/pokemon.js --file release.yml --repo Hum2a/pokemon.js --allow-publish`) needs an interactively browser-authenticated npm session: using the `NPM_TOKEN` secret non-interactively fails with `EOTP`.
 
+Current status (2026-12-24): the GitHub Actions trusted publisher is configured on npm for workflow `release.yml` in `Hum2a/pokemon.js`, with `publish` and `stage publish` permissions. `NPM_TOKEN` remains as a fallback until a real release confirms the OIDC publish path; remove the secret afterward if desired.
+
 ### 3. Workflow permissions
 
 GitHub → **Settings** → **Actions** → **General** → **Workflow permissions**: Read and write permissions. The release workflow's own `permissions` block asks for `contents: write` and `id-token: write`. The repository setting has to allow at least that.
