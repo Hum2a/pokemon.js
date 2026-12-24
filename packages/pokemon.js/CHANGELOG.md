@@ -4,4 +4,4 @@
 
 ### Minor Changes
 
-- Initial release. Typed, tree-shakeable Pokédex data, learnsets, stats, Showdown team import and export, a damage calculator (`@smogon/calc`) and simulated battles (`@pkmn/sim`). Not yet published to npm.
+- Initial release. Typed, tree-shakeable Pokédex data, learnsets, stats, Showdown team import and export, a damage calculator (`@smogon/calc`) and simulated battles (`@pkmn/sim`). Published to npm.

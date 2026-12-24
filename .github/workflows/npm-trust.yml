@@ -1,0 +1,47 @@
+name: npm trusted publisher
+
+# One-off workflow_dispatch helper to inspect or configure npm trusted
+# publishing for @hum2a/pokemon.js using the NPM_TOKEN Actions secret.
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: What to do with the trusted publisher
+        type: choice
+        options:
+          - list
+          - configure
+        default: list
+
+permissions:
+  contents: read
+
+jobs:
+  trust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+
+      - run: npm install -g npm@^11.5.1
+
+      - name: List trusted publishers
+        if: ${{ inputs.action == 'list' || inputs.action == 'configure' }}
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: npm trust list @hum2a/pokemon.js
+
+      - name: Configure GitHub Actions trusted publisher
+        if: ${{ inputs.action == 'configure' }}
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: npm trust github @hum2a/pokemon.js --file release.yml --repo Hum2a/pokemon.js --allow-publish -y
+
+      - name: Show trusted publishers after configure
+        if: ${{ inputs.action == 'configure' }}
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: npm trust list @hum2a/pokemon.js
