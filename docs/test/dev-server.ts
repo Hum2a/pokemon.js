@@ -38,12 +38,17 @@ export interface DevServer {
   stop: () => Promise<void>;
 }
 
+export interface DevServerOptions {
+  /** Extra Worker vars, passed as `wrangler dev --var KEY:VALUE`. */
+  vars?: Record<string, string | number>;
+}
+
 /**
  * Starts a real local Cloudflare Worker (`wrangler dev`) with the Durable
  * Objects and assets configured in docs/wrangler.jsonc. Tests then talk to it
  * over real HTTP + WebSockets, exactly like the browser does.
  */
-export async function startDevServer(): Promise<DevServer> {
+export async function startDevServer(options: DevServerOptions = {}): Promise<DevServer> {
   if (!existsSync(join(docsDir, 'dist', 'index.html'))) {
     throw new Error('docs/dist is missing. Run "npm run docs:build" before the battle tests.');
   }
@@ -56,6 +61,7 @@ export async function startDevServer(): Promise<DevServer> {
 
   const persistDir = mkdtempSync(join(tmpdir(), 'pokemonjs-battle-test-'));
   let output = '';
+  const varArgs = Object.entries(options.vars ?? {}).flatMap(([key, value]) => ['--var', `${key}:${value}`]);
   const child: ChildProcess = spawn(
     process.execPath,
     [
@@ -73,6 +79,7 @@ export async function startDevServer(): Promise<DevServer> {
       String(inspectorPort),
       '--persist-to',
       persistDir,
+      ...varArgs,
     ],
     {
       cwd: docsDir,

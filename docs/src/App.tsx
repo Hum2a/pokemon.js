@@ -29,16 +29,20 @@ function readHash(): Pokemon | null {
 
 interface Route {
   builder: boolean;
-  battle: { code: string | null } | null;
+  battle: { code: string | null; watch: boolean } | null;
   pokemon: Pokemon | null;
 }
 
 function parseRoute(): Route {
   const hash = location.hash;
   if (/^#\/teambuilder(?:$|[/?])/.test(hash)) return { builder: true, battle: null, pokemon: null };
-  const battle = hash.match(/^#\/battle(?:\/([A-Za-z0-9]+))?\/?$/);
+  const battle = hash.match(/^#\/battle(?:\/([A-Za-z0-9]+)(?:\/(watch))?)?\/?$/);
   if (battle) {
-    return { builder: false, battle: { code: battle[1] ? battle[1].toUpperCase() : null }, pokemon: null };
+    return {
+      builder: false,
+      battle: { code: battle[1] ? battle[1].toUpperCase() : null, watch: battle[2] === 'watch' },
+      pokemon: null,
+    };
   }
   return { builder: false, battle: null, pokemon: readHash() };
 }
@@ -179,7 +183,12 @@ export function App() {
       )}
       {route.battle && (
         <Suspense fallback={<div className="fixed inset-0 z-50 grid place-items-center bg-cream"><p className="animate-pulse font-pixel text-xs text-ink/60">LOADING BATTLE…</p></div>}>
-          <BattleApp key={route.battle.code ?? 'lobby'} code={route.battle.code} onClose={closeBattle} />
+          <BattleApp
+            key={`${route.battle.code ?? 'lobby'}:${route.battle.watch ? 'watch' : 'play'}`}
+            code={route.battle.code}
+            watch={route.battle.watch}
+            onClose={closeBattle}
+          />
         </Suspense>
       )}
       {route.pokemon && !route.builder && !route.battle && <PokemonModal pokemon={route.pokemon} onClose={close} onOpen={openP} />}

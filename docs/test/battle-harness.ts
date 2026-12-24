@@ -265,6 +265,7 @@ export interface JoinRoomOptions {
   token?: string;
   name?: string;
   team: string;
+  public?: boolean;
 }
 
 export async function joinRoom(baseUrl: string, code: string, opts: JoinRoomOptions) {
@@ -275,6 +276,7 @@ export async function joinRoom(baseUrl: string, code: string, opts: JoinRoomOpti
     token: opts.token ?? nextToken(),
     name: opts.name ?? 'Ash',
     team: opts.team,
+    ...(opts.public ? { public: true } : {}),
   };
   sock.send(payload);
   const reply = await sock.waitFor((m) => m.type === 'joined' || m.type === 'error', {
@@ -286,6 +288,43 @@ export async function joinRoom(baseUrl: string, code: string, opts: JoinRoomOpti
     token: payload.token as string,
     name: payload.name as string,
     team: opts.team,
+    reply,
+    joined: reply.type === 'joined' ? reply : null,
+    error: reply.type === 'error' ? reply : null,
+  };
+}
+
+export interface SpectatorJoin {
+  sock: TestSocket;
+  token: string;
+  name: string;
+  reply: ServerMessage;
+  joined: ServerMessage | null;
+  error: ServerMessage | null;
+}
+
+export async function joinSpectator(
+  baseUrl: string,
+  code: string,
+  opts: { token?: string; name?: string } = {},
+): Promise<SpectatorJoin> {
+  const sock = await openSocket(wsUrl(baseUrl, `/api/room?code=${encodeURIComponent(code)}`));
+  const mark = sock.mark();
+  const payload = {
+    type: 'join',
+    token: opts.token ?? `spec-${nextToken()}`,
+    name: opts.name ?? 'Watcher',
+    spectate: true,
+  };
+  sock.send(payload);
+  const reply = await sock.waitFor((m) => m.type === 'joined' || m.type === 'error', {
+    from: mark,
+    label: `spectator join for ${code}`,
+  });
+  return {
+    sock,
+    token: payload.token,
+    name: payload.name,
     reply,
     joined: reply.type === 'joined' ? reply : null,
     error: reply.type === 'error' ? reply : null,

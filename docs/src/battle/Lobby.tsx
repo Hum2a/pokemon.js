@@ -1,5 +1,5 @@
 import { exportTeam, randomTeam, type PokemonSet } from '@hum2a/pokemon.js';
-import { ArrowLeft, Dices, Swords, TriangleExclamationPoint, Users, X } from 'lucide-react';
+import { ArrowLeft, Dices, Eye, Swords, TriangleExclamationPoint, Users, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { loadBuilderState, type SavedTeam } from '../teambuilder/model';
 import { useEscape } from '../teambuilder/pickers';
@@ -18,6 +18,34 @@ interface MatchState {
   mode: 'random' | 'team';
   startedAt: number;
   sets: PokemonSet[];
+}
+
+interface LiveRoom {
+  code: string;
+  p1: string;
+  p2: string;
+  turn: number;
+  phase: 'preview' | 'battle';
+  spectators: number;
+}
+
+function parseLiveRooms(raw: unknown): LiveRoom[] {
+  if (!raw || typeof raw !== 'object' || !Array.isArray((raw as { rooms?: unknown }).rooms)) return [];
+  const out: LiveRoom[] = [];
+  for (const item of (raw as { rooms: unknown[] }).rooms.slice(0, 12)) {
+    if (!item || typeof item !== 'object') continue;
+    const r = item as Record<string, unknown>;
+    if (typeof r.code !== 'string' || !/^[A-Z0-9]{4,12}$/.test(r.code)) continue;
+    out.push({
+      code: r.code,
+      p1: typeof r.p1 === 'string' && r.p1 ? r.p1.slice(0, 20) : 'Player 1',
+      p2: typeof r.p2 === 'string' && r.p2 ? r.p2.slice(0, 20) : 'Player 2',
+      turn: typeof r.turn === 'number' && Number.isFinite(r.turn) ? Math.max(0, r.turn) : 0,
+      phase: r.phase === 'battle' ? 'battle' : 'preview',
+      spectators: typeof r.spectators === 'number' && Number.isFinite(r.spectators) ? Math.max(0, r.spectators) : 0,
+    });
+  }
+  return out;
 }
 
 export function BattleLobby({ onClose }: { onClose: () => void }) {
@@ -50,11 +78,32 @@ export function BattleLobby({ onClose }: { onClose: () => void }) {
   const [matchError, setMatchError] = useState('');
   const [joinCode, setJoinCode] = useState('');
   const [joinError, setJoinError] = useState('');
+  const [liveRooms, setLiveRooms] = useState<LiveRoom[]>([]);
   const matchWs = useRef<WebSocket | null>(null);
   const matchData = useRef<{ name: string; team: string } | null>(null);
 
   const selectedTeam = useMemo(() => teams.find((t) => t.id === selectedId) ?? null, [teams, selectedId]);
   const teamError = selectedTeam ? validateTeamSets(selectedTeam.sets) : 'No saved team selected.';
+
+  useEffect(() => {
+    let live = true;
+    const load = async () => {
+      try {
+        const res = await fetch('/api/rooms', { cache: 'no-store' });
+        if (!res.ok) return;
+        const data: unknown = await res.json();
+        if (live) setLiveRooms(parseLiveRooms(data));
+      } catch {
+        /* live list is optional; lobby still works offline */
+      }
+    };
+    void load();
+    const timer = window.setInterval(load, 5000);
+    return () => {
+      live = false;
+      window.clearInterval(timer);
+    };
+  }, []);
 
   useEffect(() => {
     const cleanup = () => {
@@ -148,7 +197,7 @@ export function BattleLobby({ onClose }: { onClose: () => void }) {
         const data = matchData.current;
         if (!data) return;
         const code = (cleanRoomCode(msg.code).slice(0, 8) || makeRoomCode());
-        savePending(code, { token: getBattleToken(), name: data.name, team: data.team });
+        savePending(code, { token: getBattleToken(), name: data.name, team: data.team, public: true });
         matchWs.current = null;
         matchData.current = null;
         try {
@@ -496,6 +545,54 @@ export function BattleLobby({ onClose }: { onClose: () => void }) {
                 {joinError && <p className="mt-1.5 text-xs font-bold text-dex">{joinError}</p>}
               </section>
             </div>
+
+            <section className="card mt-5 p-4 sm:p-5" aria-label="Live battles">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="font-pixel text-[8px] tracking-widest text-dex">WATCH LIVE</p>
+                  <h3 className="text-xl font-black">Active matchmade battles</h3>
+                </div>
+                <span className="flex items-center gap-1 text-[11px] font-bold text-ink/45">
+                  <Eye size={14} /> Spectate live · private rooms stay unlisted
+                </span>
+              </div>
+              {liveRooms.length === 0 ? (
+                <p className="rounded-xl border-2 border-dashed border-ink/20 bg-cream/60 px-3 py-3 text-sm font-semibold text-ink/55">
+                  No live battles right now. Start one above or create a private room, then watch it here.
+                </p>
+              ) : (
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  {liveRooms.map((room) => (
+                    <div
+                      key={room.code}
+                      className="flex items-center gap-2 rounded-xl border-2 border-ink bg-white px-3 py-2"
+                    >
+                      <span className="grid size-8 shrink-0 place-items-center rounded-lg border-2 border-ink bg-lens">
+                        <Eye size={15} />
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-extrabold">
+                          {room.p1} <span className="text-ink/35">vs</span> {room.p2}
+                        </p>
+                        <p className="text-[10px] font-semibold text-ink/50">
+                          {room.phase === 'preview' ? 'Team preview' : `Turn ${room.turn}`} · {room.code}
+                          {room.spectators > 0 ? ` · ${room.spectators} watching` : ''}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          location.hash = `#/battle/${room.code}/watch`;
+                        }}
+                        className="btn shrink-0 bg-gold px-2.5 py-1 text-xs text-ink"
+                      >
+                        <Eye size={13} /> Watch
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
 
             <p className="mt-6 text-center text-xs font-semibold text-ink/45">
               Gen 9 Custom Game · singles · team preview · Tera enabled · matches run on this site’s own Cloudflare Worker.
