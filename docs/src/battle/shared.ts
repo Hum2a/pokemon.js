@@ -105,6 +105,62 @@ export function saveAnimationsEnabled(enabled: boolean) {
   }
 }
 
+const MUSIC_SETTINGS_KEY = 'pokemonjs.battle.music';
+
+export interface MusicSettings {
+  enabled: boolean;
+  /** Master volume 0–1. */
+  volume: number;
+  /** Built-in id, manifest id, or `local` when a local file override is active. */
+  trackId: string;
+}
+
+export const DEFAULT_MUSIC_SETTINGS: MusicSettings = {
+  enabled: true,
+  volume: 0.35,
+  trackId: 'chip-showdown',
+};
+
+export function clampMusicVolume(volume: number): number {
+  if (!Number.isFinite(volume)) return DEFAULT_MUSIC_SETTINGS.volume;
+  return Math.max(0, Math.min(1, volume));
+}
+
+export function readMusicSettings(): MusicSettings {
+  try {
+    const raw = JSON.parse(localStorage.getItem(MUSIC_SETTINGS_KEY) ?? 'null') as Partial<MusicSettings> | null;
+    if (raw && typeof raw === 'object') {
+      return {
+        enabled: typeof raw.enabled === 'boolean' ? raw.enabled : DEFAULT_MUSIC_SETTINGS.enabled,
+        volume:
+          typeof raw.volume === 'number' ? clampMusicVolume(raw.volume) : DEFAULT_MUSIC_SETTINGS.volume,
+        trackId:
+          typeof raw.trackId === 'string' && raw.trackId.trim()
+            ? raw.trackId.trim().slice(0, 80)
+            : DEFAULT_MUSIC_SETTINGS.trackId,
+      };
+    }
+  } catch {
+    /* ignore */
+  }
+  return { ...DEFAULT_MUSIC_SETTINGS };
+}
+
+export function saveMusicSettings(settings: MusicSettings) {
+  try {
+    localStorage.setItem(
+      MUSIC_SETTINGS_KEY,
+      JSON.stringify({
+        enabled: !!settings.enabled,
+        volume: clampMusicVolume(settings.volume),
+        trackId: settings.trackId.trim().slice(0, 80) || DEFAULT_MUSIC_SETTINGS.trackId,
+      }),
+    );
+  } catch {
+    /* ignore */
+  }
+}
+
 export function savePending(code: string, join: PendingJoin) {
   try {
     sessionStorage.setItem(pendingKey(code), JSON.stringify(join));
